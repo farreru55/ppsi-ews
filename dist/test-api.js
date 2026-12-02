@@ -227,11 +227,11 @@ const runAllTests = async () => {
         });
         assert('8. Pembaruan status action plan menjadi PROSES berhasil (200)', patchPlanRes.status === 200 && patchPlanRes.body.data.status === 'PROSES');
         // 9. Eskalasi Berjenjang (BRL-11)
-        await (0, database_1.query)(`
-      INSERT INTO escalation_log (risk_id, tingkat, nidn_tujuan, waktu_eskalasi, status_respons)
-      VALUES (${redStudent.body.data.latestRisk.risk_id}, 'KAPRODI', '0701018001', NOW(), 'BELUM')
-      RETURNING esc_id
-    `);
+        const kaprodiUser = await (0, database_1.query)(`SELECT user_id FROM users WHERE nidn = $1`, ['0701018001']);
+        await (0, database_1.query)(`INSERT INTO notifikasi (
+         risk_id, penerima_user_id, jenis, kanal, isi_pesan, waktu_kirim, status_kirim, status_respons
+       )
+       VALUES ($1, $2, 'ESKALASI_KAPRODI', 'DASHBOARD', 'Test escalation', NOW(), 'TERKIRIM', 'BELUM')`, [redStudent.body.data.latestRisk.risk_id, kaprodiUser.rows[0].user_id]);
         const escalationsRes = await request({
             method: 'GET',
             path: '/api/v1/escalations',

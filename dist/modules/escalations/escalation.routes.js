@@ -6,5 +6,5 @@ const auth_middleware_1 = require("../../middlewares/auth.middleware");
 const role_middleware_1 = require("../../middlewares/role.middleware");
 const router = (0, express_1.Router)();
 router.get('/', auth_middleware_1.authenticate, (0, role_middleware_1.requireRoles)('DOSEN_WALI', 'DOSBING_TA', 'KAPRODI', 'KOORD_TA', 'ADMIN'), escalation_controller_1.EscalationController.getEscalations);
-router.patch('/:id', auth_middleware_1.authenticate, (0, role_middleware_1.requireRoles)('DOSEN_WALI', 'KAPRODI', 'ADMIN'), escalation_controller_1.EscalationController.updateEscalation);
+router.patch('/:id', auth_middleware_1.authenticate, (0, role_middleware_1.requireRoles)('DOSEN_WALI', 'DOSBING_TA', 'KAPRODI', 'KOORD_TA', 'ADMIN'), escalation_controller_1.EscalationController.updateEscalation);
 exports.default = router;

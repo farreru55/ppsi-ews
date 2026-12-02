@@ -14,6 +14,7 @@ import configRoutes from './modules/configuration/config.routes';
 import scanRoutes from './modules/scans/scan.routes';
 import auditRoutes from './modules/audit/audit.routes';
 import integrationRoutes from './modules/integration/integration.routes';
+import notificationRoutes from './modules/notifications/notification.routes';
 import { AnalyticsController } from './modules/analytics/analytics.controller';
 import { authenticate } from './middlewares/auth.middleware';
 import { requireRoles } from './middlewares/role.middleware';
@@ -63,6 +64,7 @@ export const createApp = () => {
   apiV1.use('/scans', scanRoutes);
   apiV1.use('/audit-logs', auditRoutes);
   apiV1.use('/integration', integrationRoutes);
+  apiV1.use('/notifications', notificationRoutes);
 
   // Alias endpoint sesuai Tabel 3 SDD: /api/v1/advisees -> students/advisees
   apiV1.use('/advisees', (req, res, next) => {

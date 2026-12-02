@@ -11,7 +11,9 @@ export class StudentsService {
   static async getStudentRiskDetails(nim: string) {
     // 1. Ambil data mahasiswa
     const mhsRes = await query(
-      `SELECT m.nim, m.nama, m.prodi_id, p.nama_prodi, m.angkatan, m.status_aktif, m.no_wa, m.email
+      `SELECT m.nim, m.nama, m.prodi_id, p.nama_prodi,
+              EXTRACT(YEAR FROM m.tgl_masuk)::int AS angkatan,
+              m.status_aktif, m.no_wa, m.email
        FROM mahasiswa m
        JOIN program_studi p ON m.prodi_id = p.prodi_id
        WHERE m.nim = $1`,
@@ -82,6 +84,7 @@ export class StudentsService {
       WHERE rb.nidn = $1 
         AND (rb.tgl_selesai IS NULL OR rb.tgl_selesai >= CURRENT_DATE)
         AND m.status_aktif = true
+        AND v.status IN ('KUNING', 'MERAH')
     `;
     const params: any[] = [nidn];
 
@@ -92,13 +95,14 @@ export class StudentsService {
 
     if (filters.angkatan) {
       params.push(filters.angkatan);
-      whereSql += ` AND m.angkatan = $${params.length}`;
+      whereSql += ` AND EXTRACT(YEAR FROM m.tgl_masuk)::int = $${params.length}`;
     }
 
     params.push(limit, offset);
 
     const sql = `
-      SELECT m.nim, m.nama, m.angkatan, p.nama_prodi, rb.jenis as jenis_bimbingan,
+      SELECT m.nim, m.nama, EXTRACT(YEAR FROM m.tgl_masuk)::int AS angkatan,
+             p.nama_prodi, rb.jenis as jenis_bimbingan,
              v.risk_id, v.skor_total, v.status as status_risiko, v.override_red,
              v.skor_ta, v.skor_akademik, v.skor_nonakademik, v.skor_keuangan,
              v.detail_pemicu, v.tgl_hitung,

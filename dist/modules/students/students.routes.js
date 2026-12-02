@@ -13,5 +13,6 @@ router.get('/advisees', auth_middleware_1.authenticate, (0, role_middleware_1.re
 // Endpoint Mahasiswa berdasarkan ID (NIM) dengan validasi scoping RBAC (BRL-13)
 router.get('/:id/risk', auth_middleware_1.authenticate, scope_middleware_1.checkStudentScope, students_controller_1.StudentsController.getStudentRisk);
 router.get('/:id/milestones', auth_middleware_1.authenticate, scope_middleware_1.checkStudentScope, students_controller_1.StudentsController.getStudentMilestones);
+router.get('/:id/counseling', auth_middleware_1.authenticate, scope_middleware_1.checkStudentScope, students_controller_1.StudentsController.getStudentCounseling);
 router.post('/:id/counseling', auth_middleware_1.authenticate, (0, role_middleware_1.requireRoles)('DOSEN_WALI', 'DOSBING_TA'), scope_middleware_1.checkStudentScope, students_controller_1.StudentsController.createCounseling);
 exports.default = router;

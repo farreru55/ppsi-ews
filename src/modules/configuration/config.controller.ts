@@ -7,6 +7,23 @@ const updateConfigSchema = z.object({
   parameter: z.string().min(1, 'Parameter wajib diisi'),
   nilai: z.number({ required_error: 'Nilai parameter harus berupa angka' }),
   prodiId: z.number().nullable().optional(),
+}).superRefine(({ parameter, nilai, prodiId }, context) => {
+  const scanScheduleBounds: Record<string, { min: number; max: number }> = {
+    SCAN_HARI: { min: 0, max: 6 },
+    SCAN_JAM: { min: 0, max: 23 },
+    SCAN_MENIT: { min: 0, max: 59 },
+  };
+  const bounds = scanScheduleBounds[parameter];
+  if (!bounds) return;
+  if (prodiId != null) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: `${parameter} hanya dapat diatur secara global.` });
+  }
+  if (!Number.isInteger(nilai) || nilai < bounds.min || nilai > bounds.max) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: `${parameter} harus berupa bilangan bulat ${bounds.min}-${bounds.max}.`,
+    });
+  }
 });
 
 export class ConfigController {

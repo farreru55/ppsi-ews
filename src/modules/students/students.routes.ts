@@ -15,6 +15,7 @@ router.get('/advisees', authenticate, requireRoles('DOSEN_WALI', 'DOSBING_TA'), 
 // Endpoint Mahasiswa berdasarkan ID (NIM) dengan validasi scoping RBAC (BRL-13)
 router.get('/:id/risk', authenticate, checkStudentScope, StudentsController.getStudentRisk);
 router.get('/:id/milestones', authenticate, checkStudentScope, StudentsController.getStudentMilestones);
+router.get('/:id/counseling', authenticate, checkStudentScope, StudentsController.getStudentCounseling);
 router.post(
   '/:id/counseling',
   authenticate,

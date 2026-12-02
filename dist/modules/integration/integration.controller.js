@@ -4,6 +4,7 @@ exports.IntegrationController = void 0;
 const database_1 = require("../../config/database");
 const hmac_util_1 = require("../../utils/hmac.util");
 const action_plan_service_1 = require("../action-plans/action-plan.service");
+const analytics_service_1 = require("../analytics/analytics.service");
 const response_util_1 = require("../../utils/response.util");
 const zod_1 = require("zod");
 const aiWebhookSchema = zod_1.z.object({
@@ -17,12 +18,11 @@ class IntegrationController {
      */
     static async getAggregateAnalytics(req, res, next) {
         try {
-            const resKtw = await (0, database_1.query)(`SELECT * FROM v_ktw_analytics`);
-            const resBottlenecks = await (0, database_1.query)(`SELECT * FROM v_ta_bottlenecks`);
+            const analytics = await analytics_service_1.AnalyticsService.getKtwAnalytics();
             (0, response_util_1.sendSuccess)(res, {
                 dashboard: 'University Executive Dashboard Aggregation',
-                ktwPerProdi: resKtw.rows,
-                taBottlenecks: resBottlenecks.rows,
+                ktwPerProdi: analytics.prodiList,
+                taBottlenecks: analytics.bottlenecks,
                 generatedAt: new Date().toISOString(),
             }, 'Data agregat Smart University berhasil diambil');
         }
@@ -38,15 +38,34 @@ class IntegrationController {
         try {
             const sql = `
         SELECT DISTINCT m.nim, m.nama, m.prodi_id, p.nama_prodi,
-               pm.kode_mk, pm.nama_mk,
+               pm.kode_mk, mk.nama_mk,
                ROUND((pm.jml_hadir::numeric / NULLIF(pm.jml_pertemuan, 0) * 100), 2) as persentase_presensi,
                v.status as status_risiko
         FROM mahasiswa m
         JOIN program_studi p ON m.prodi_id = p.prodi_id
-        JOIN presensi_matkul pm ON m.nim = pm.nim
-        JOIN v_student_risk_latest v ON m.nim = v.nim
-        WHERE (pm.jml_hadir::numeric / NULLIF(pm.jml_pertemuan, 0) * 100) < 75
-           OR v.status IN ('KUNING', 'MERAH')
+        JOIN snapshot_mahasiswa sm ON sm.nim = m.nim
+        JOIN presensi_matkul pm ON pm.nim = sm.nim AND pm.scan_id = sm.scan_id
+        JOIN mata_kuliah mk ON mk.kode_mk = pm.kode_mk
+        JOIN vw_risk_terkini v ON m.nim = v.nim
+        LEFT JOIN LATERAL (
+          SELECT cr.nilai
+          FROM config_rule cr
+          WHERE cr.parameter = 'PRESENSI_MIN'
+            AND cr.is_aktif = true
+            AND (cr.prodi_id = m.prodi_id OR cr.prodi_id IS NULL)
+          ORDER BY cr.prodi_id NULLS LAST
+          LIMIT 1
+        ) attendance_rule ON true
+        WHERE sm.snapshot_id = (
+                SELECT MAX(latest.snapshot_id)
+                FROM snapshot_mahasiswa latest
+                WHERE latest.nim = m.nim
+              )
+          AND (
+            (attendance_rule.nilai IS NOT NULL
+             AND (pm.jml_hadir::numeric / NULLIF(pm.jml_pertemuan, 0) * 100) < attendance_rule.nilai)
+            OR v.status IN ('KUNING', 'MERAH')
+          )
         ORDER BY m.nim ASC
       `;
             const resCourses = await (0, database_1.query)(sql);

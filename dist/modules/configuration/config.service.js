@@ -3,12 +3,19 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.ConfigService = void 0;
 const database_1 = require("../../config/database");
 const logger_util_1 = require("../../utils/logger.util");
+const scan_job_1 = require("../../jobs/scan.job");
 class ConfigService {
     static async getAllConfigs(prodiId) {
+        const params = [];
+        let scopeSql = '';
+        if (prodiId != null) {
+            params.push(prodiId);
+            scopeSql = ' AND (prodi_id = $1 OR prodi_id IS NULL)';
+        }
         const res = await (0, database_1.query)(`SELECT config_id, prodi_id, parameter, nilai, versi, is_aktif, diubah_oleh, tgl_ubah
        FROM config_rule
-       WHERE is_aktif = true AND (prodi_id = $1 OR prodi_id IS NULL)
-       ORDER BY parameter ASC, prodi_id NULLS LAST`, [prodiId || null]);
+       WHERE is_aktif = true${scopeSql}
+       ORDER BY parameter ASC, prodi_id NULLS LAST`, params);
         return res.rows;
     }
     static async updateConfig(parameter, nilai, prodiId, userId) {
@@ -35,6 +42,9 @@ class ConfigService {
             dataLama: oldRecord ? { nilai: oldRecord.nilai, versi: oldRecord.versi } : null,
             dataBaru: { nilai: updated.nilai, versi: updated.versi, parameter, prodiId },
         });
+        if (prodiId == null && ['SCAN_HARI', 'SCAN_JAM', 'SCAN_MENIT'].includes(parameter)) {
+            await (0, scan_job_1.rescheduleScanJob)();
+        }
         return updated;
     }
 }

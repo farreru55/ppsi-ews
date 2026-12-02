@@ -1,14 +1,22 @@
 import { query } from '../../config/database';
 import { recordAuditLog } from '../../utils/logger.util';
+import { rescheduleScanJob } from '../../jobs/scan.job';
 
 export class ConfigService {
   static async getAllConfigs(prodiId?: number | null) {
+    const params: number[] = [];
+    let scopeSql = '';
+    if (prodiId != null) {
+      params.push(prodiId);
+      scopeSql = ' AND (prodi_id = $1 OR prodi_id IS NULL)';
+    }
+
     const res = await query(
       `SELECT config_id, prodi_id, parameter, nilai, versi, is_aktif, diubah_oleh, tgl_ubah
        FROM config_rule
-       WHERE is_aktif = true AND (prodi_id = $1 OR prodi_id IS NULL)
+       WHERE is_aktif = true${scopeSql}
        ORDER BY parameter ASC, prodi_id NULLS LAST`,
-      [prodiId || null]
+      params
     );
     return res.rows;
   }
@@ -53,6 +61,10 @@ export class ConfigService {
       dataLama: oldRecord ? { nilai: oldRecord.nilai, versi: oldRecord.versi } : null,
       dataBaru: { nilai: updated.nilai, versi: updated.versi, parameter, prodiId },
     });
+
+    if (prodiId == null && ['SCAN_HARI', 'SCAN_JAM', 'SCAN_MENIT'].includes(parameter)) {
+      await rescheduleScanJob();
+    }
 
     return updated;
   }

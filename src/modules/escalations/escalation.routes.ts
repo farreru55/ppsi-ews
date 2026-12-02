@@ -15,7 +15,7 @@ router.get(
 router.patch(
   '/:id',
   authenticate,
-  requireRoles('DOSEN_WALI', 'KAPRODI', 'ADMIN'),
+  requireRoles('DOSEN_WALI', 'DOSBING_TA', 'KAPRODI', 'KOORD_TA', 'ADMIN'),
   EscalationController.updateEscalation
 );
 

@@ -3,20 +3,30 @@ import { recordAuditLog } from '../../utils/logger.util';
 
 export class EscalationService {
   /**
-   * Menjalankan evaluasi berkala untuk membuat eskalasi otomatis N=3 hari dan M=14 hari (BRL-11).
+   * Menjalankan evaluasi eskalasi otomatis memakai parameter N dan M dari database.
    * Eskalasi disimpan di tabel `notifikasi` dengan jenis 'ESKALASI_DOSEN_WALI' atau 'ESKALASI_KAPRODI'.
    */
   static async evaluateEscalations() {
     // 1. Ambil config N dan M
     const configRes = await query(
-      `SELECT parameter, nilai FROM config_rule WHERE parameter IN ('N_HARI', 'M_HARI') AND is_aktif = true`
+      `SELECT parameter, nilai
+       FROM config_rule
+       WHERE parameter IN ('N_HARI', 'M_HARI')
+         AND is_aktif = true AND prodi_id IS NULL`
     );
-    let nHari = 3;
-    let mHari = 14;
+    const config = new Map<string, number>();
     for (const r of configRes.rows) {
-      if (r.parameter === 'N_HARI') nHari = parseFloat(r.nilai);
-      if (r.parameter === 'M_HARI') mHari = parseFloat(r.nilai);
+      config.set(r.parameter, parseFloat(r.nilai));
     }
+    const missing = ['N_HARI', 'M_HARI'].filter((parameter) => !config.has(parameter));
+    if (missing.length) {
+      const error: any = new Error(`Konfigurasi eskalasi global belum tersedia: ${missing.join(', ')}`);
+      error.statusCode = 503;
+      error.code = 'ESCALATION_CONFIG_INCOMPLETE';
+      throw error;
+    }
+    const nHari = config.get('N_HARI')!;
+    const mHari = config.get('M_HARI')!;
 
     const createdEscalations: any[] = [];
 
@@ -41,7 +51,7 @@ export class EscalationService {
     for (const row of level1Candidates.rows) {
       const ins = await query(
         `INSERT INTO notifikasi (risk_id, penerima_user_id, jenis, kanal, isi_pesan, status_kirim)
-         VALUES ($1, $2, 'ESKALASI_DOSEN_WALI', 'SISTEM', $3, 'TERKIRIM')
+         VALUES ($1, $2, 'ESKALASI_DOSEN_WALI', 'DASHBOARD', $3, 'TERKIRIM')
          RETURNING notif_id, risk_id, jenis, penerima_user_id, waktu_kirim, status_kirim`,
         [
           row.risk_id,
@@ -76,7 +86,7 @@ export class EscalationService {
     for (const row of level2Candidates.rows) {
       const ins = await query(
         `INSERT INTO notifikasi (risk_id, penerima_user_id, jenis, kanal, isi_pesan, status_kirim)
-         VALUES ($1, $2, 'ESKALASI_KAPRODI', 'SISTEM', $3, 'TERKIRIM')
+         VALUES ($1, $2, 'ESKALASI_KAPRODI', 'DASHBOARD', $3, 'TERKIRIM')
          RETURNING notif_id, risk_id, jenis, penerima_user_id, waktu_kirim, status_kirim`,
         [
           row.risk_id,
@@ -120,6 +130,16 @@ export class EscalationService {
     if (filters.prodiId) {
       params.push(filters.prodiId);
       whereClauses.push(`m.prodi_id = $${params.length}`);
+    }
+
+    if (filters.nidn) {
+      params.push(filters.nidn);
+      whereClauses.push(`u.nidn = $${params.length}`);
+    }
+
+    if (filters.statusRespons) {
+      params.push(filters.statusRespons);
+      whereClauses.push(`n.status_respons = $${params.length}`);
     }
 
     const whereStr = whereClauses.join(' AND ');
@@ -168,14 +188,35 @@ export class EscalationService {
     escId: number,
     statusRespons: 'DIRESPONS' | 'BELUM',
     userId?: number,
-    catatanTindakLanjut?: string
+    catatanTindakLanjut?: string,
+    scope?: { nidn?: string; prodiId?: number }
   ) {
+    const params: unknown[] = [statusRespons, escId];
+    let scopeSql = '';
+    if (scope?.nidn) {
+      params.push(scope.nidn);
+      scopeSql += ` AND EXISTS (
+        SELECT 1 FROM users recipient
+        WHERE recipient.user_id = n.penerima_user_id AND recipient.nidn = $${params.length}
+      )`;
+    }
+    if (scope?.prodiId) {
+      params.push(scope.prodiId);
+      scopeSql += ` AND EXISTS (
+        SELECT 1 FROM risk_score rs
+        JOIN mahasiswa m ON m.nim = rs.nim
+        WHERE rs.risk_id = n.risk_id AND m.prodi_id = $${params.length}
+      )`;
+    }
+
     const res = await query(
-      `UPDATE notifikasi
+      `UPDATE notifikasi n
        SET status_respons = $1, waktu_respons = NOW()
-       WHERE notif_id = $2 AND jenis IN ('ESKALASI_DOSEN_WALI', 'ESKALASI_KAPRODI')
+       WHERE n.notif_id = $2
+         AND n.jenis IN ('ESKALASI_DOSEN_WALI', 'ESKALASI_KAPRODI')
+         ${scopeSql}
        RETURNING notif_id as esc_id, risk_id, jenis as tingkat, penerima_user_id, status_respons, waktu_respons`,
-      [statusRespons, escId]
+      params
     );
 
     if (res.rows.length === 0) {

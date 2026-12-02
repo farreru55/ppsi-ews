@@ -76,6 +76,15 @@ export class StudentsController {
     }
   }
 
+  static async getStudentCounseling(req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await CounselingService.getCounselingByStudent(req.params.id);
+      sendSuccess(res, data, 'Riwayat konseling mahasiswa berhasil diambil');
+    } catch (error) {
+      next(error);
+    }
+  }
+
   static async createCounseling(req: Request, res: Response, next: NextFunction) {
     try {
       const nim = req.params.id;

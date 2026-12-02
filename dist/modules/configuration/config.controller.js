@@ -8,6 +8,24 @@ const updateConfigSchema = zod_1.z.object({
     parameter: zod_1.z.string().min(1, 'Parameter wajib diisi'),
     nilai: zod_1.z.number({ required_error: 'Nilai parameter harus berupa angka' }),
     prodiId: zod_1.z.number().nullable().optional(),
+}).superRefine(({ parameter, nilai, prodiId }, context) => {
+    const scanScheduleBounds = {
+        SCAN_HARI: { min: 0, max: 6 },
+        SCAN_JAM: { min: 0, max: 23 },
+        SCAN_MENIT: { min: 0, max: 59 },
+    };
+    const bounds = scanScheduleBounds[parameter];
+    if (!bounds)
+        return;
+    if (prodiId != null) {
+        context.addIssue({ code: zod_1.z.ZodIssueCode.custom, message: `${parameter} hanya dapat diatur secara global.` });
+    }
+    if (!Number.isInteger(nilai) || nilai < bounds.min || nilai > bounds.max) {
+        context.addIssue({
+            code: zod_1.z.ZodIssueCode.custom,
+            message: `${parameter} harus berupa bilangan bulat ${bounds.min}-${bounds.max}.`,
+        });
+    }
 });
 class ConfigController {
     static async getAll(req, res, next) {

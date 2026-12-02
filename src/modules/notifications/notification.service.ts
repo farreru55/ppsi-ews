@@ -4,18 +4,19 @@ import { EmailAdapter } from '../../integrations/email/email.adapter';
 
 export class NotificationService {
   /**
-   * Mengirim notifikasi dengan mekanisme failover (WhatsApp -> Email) dan mencatat ke notification_log.
+   * Mengirim notifikasi dengan mekanisme failover (WhatsApp -> Email) dan mencatat ke notifikasi.
    */
   static async sendNotificationWithFailover(
     riskId: number,
     userId: number,
+    jenis: 'PERIODIK' | 'ESKALASI_DOSEN_WALI' | 'ESKALASI_KAPRODI' | 'PERINGATAN_PRESENSI',
     toPhone: string | null,
     toEmail: string | null,
     subject: string,
     messageText: string
   ) {
     let kanal: 'WHATSAPP' | 'EMAIL' = 'WHATSAPP';
-    let statusKirim: 'TERKIRIM' | 'GAGAL' | 'FALLBACK_EMAIL_SENT' = 'TERKIRIM';
+    let statusKirim: 'TERKIRIM' | 'GAGAL' | 'FALLBACK_EMAIL' = 'TERKIRIM';
     let attempts = 1;
 
     // 1. Coba kirim via WhatsApp jika nomor tersedia
@@ -30,6 +31,7 @@ export class NotificationService {
     if (!waSuccess) {
       // 2. Failover ke Email (BRL-10, FR4)
       attempts++;
+      kanal = 'EMAIL';
       if (toEmail) {
         const emailRes = await EmailAdapter.sendEmail(
           toEmail,
@@ -43,8 +45,7 @@ export class NotificationService {
         );
 
         if (emailRes.success) {
-          statusKirim = 'FALLBACK_EMAIL_SENT';
-          kanal = 'EMAIL';
+          statusKirim = 'FALLBACK_EMAIL';
         } else {
           statusKirim = 'GAGAL';
         }
@@ -53,27 +54,30 @@ export class NotificationService {
       }
     }
 
-    // 3. Catat ke notification_log
+    // 3. Catat ke notifikasi
     const logRes = await query(
-      `INSERT INTO notification_log (risk_id, penerima_user_id, kanal, isi_pesan, waktu_kirim, status_kirim, jml_percobaan)
-       VALUES ($1, $2, $3, $4, NOW(), $5, $6)
-       RETURNING notif_id, kanal, status_kirim, waktu_kirim`,
-      [riskId, userId, kanal, messageText, statusKirim, attempts]
+      `INSERT INTO notifikasi (
+         risk_id, penerima_user_id, jenis, kanal, isi_pesan,
+         waktu_kirim, status_kirim, jml_percobaan
+       )
+       VALUES ($1, $2, $3, $4, $5, NOW(), $6, $7)
+       RETURNING notif_id, risk_id, jenis, kanal, status_kirim, waktu_kirim`,
+      [riskId, userId, jenis, kanal, messageText, statusKirim, attempts]
     );
 
     return logRes.rows[0];
   }
 
-  static async getNotificationLogs(limit = 50, offset = 0) {
+  static async getNotificationLogs(userId: number, limit = 50, offset = 0) {
     const res = await query(
-      `SELECT nl.notif_id, nl.risk_id, nl.kanal, nl.isi_pesan, nl.waktu_kirim, nl.status_kirim, nl.jml_percobaan,
-              u.username, u.nim, m.nama as nama_mahasiswa
-       FROM notification_log nl
-       JOIN users u ON nl.penerima_user_id = u.user_id
-       LEFT JOIN mahasiswa m ON u.nim = m.nim
-       ORDER BY nl.waktu_kirim DESC
-       LIMIT $1 OFFSET $2`,
-      [limit, offset]
+      `SELECT n.notif_id, n.risk_id, n.jenis, n.kanal, n.isi_pesan,
+              n.waktu_kirim, n.status_kirim, n.jml_percobaan,
+              n.status_respons, n.waktu_respons
+       FROM notifikasi n
+       WHERE n.penerima_user_id = $1
+       ORDER BY n.waktu_kirim DESC NULLS LAST, n.notif_id DESC
+       LIMIT $2 OFFSET $3`,
+      [userId, limit, offset]
     );
     return res.rows;
   }

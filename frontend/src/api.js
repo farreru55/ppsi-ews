@@ -1,4 +1,4 @@
-const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '');
 
 const TOKEN_KEY = 'ews_access_token';
 const REFRESH_KEY = 'ews_refresh_token';
@@ -41,7 +41,7 @@ async function request(path, options = {}, retry = true) {
   if (!res.ok || json.success === false) {
     const err = new Error(json.message || `Request failed (${res.status})`);
     err.status = res.status;
-    err.code = json.error_code;
+    err.code = json.code;
     throw err;
   }
 
@@ -55,13 +55,15 @@ async function refreshAccessToken() {
     const res = await fetch(`${API_BASE}/auth/refresh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: refreshToken }),
+      body: JSON.stringify({ refreshToken }),
     });
     if (!res.ok) return false;
     const json = await res.json();
-    const newAccess = json?.data?.access_token;
+    const newAccess = json?.data?.accessToken;
+    const newRefresh = json?.data?.refreshToken;
     if (newAccess) {
       localStorage.setItem(TOKEN_KEY, newAccess);
+      if (newRefresh) localStorage.setItem(REFRESH_KEY, newRefresh);
       return true;
     }
     return false;
@@ -76,14 +78,24 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ username, password }),
     }, false);
-    setTokens(data.access_token, data.refresh_token);
+    setTokens(data.accessToken, data.refreshToken);
     return data;
   },
   me: () => request('/auth/me'),
+  health: async () => {
+    const origin = API_BASE.replace(/\/api\/v1$/, '');
+    const response = await fetch(`${origin}/health`);
+    const json = await response.json();
+    if (!response.ok || json.success === false) {
+      throw new Error(json.message || `Request failed (${response.status})`);
+    }
+    return json.data ?? json;
+  },
   getMyRisk: () => request('/students/me/risk'),
   getAdvisees: (params = '') => request(`/advisees${params}`),
   getStudentRisk: (nim) => request(`/students/${encodeURIComponent(nim)}/risk`),
   getStudentMilestones: (nim) => request(`/students/${encodeURIComponent(nim)}/milestones`),
+  getStudentCounseling: (nim) => request(`/students/${encodeURIComponent(nim)}/counseling`),
   createCounseling: (nim, payload) =>
     request(`/students/${encodeURIComponent(nim)}/counseling`, {
       method: 'POST',
@@ -101,6 +113,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   getKtwAnalytics: () => request('/analytics/ktw'),
+  getReport: (format = 'pdf') => request(`/reports/export?format=${encodeURIComponent(format)}`),
   getConfig: () => request('/config'),
   updateConfig: (payload) =>
     request('/config', {
@@ -108,6 +121,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   triggerScan: () =>
-    request('/scans', { method: 'POST' }),
+    request('/scans', { method: 'POST', body: JSON.stringify({}) }),
   getAuditLogs: (limit = 50) => request(`/audit-logs?limit=${limit}`),
+  getNotifications: (page = 1, limit = 20) => request(`/notifications?page=${page}&limit=${limit}`),
 };

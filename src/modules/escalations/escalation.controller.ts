@@ -24,9 +24,17 @@ export class EscalationController {
       };
 
       // Terapkan cakupan data RBAC
-      if (user.roles.includes('DOSEN_WALI') && !user.roles.includes('KAPRODI') && !user.roles.includes('ADMIN')) {
+      if (
+        (user.roles.includes('DOSEN_WALI') || user.roles.includes('DOSBING_TA')) &&
+        !user.roles.includes('KAPRODI') &&
+        !user.roles.includes('KOORD_TA') &&
+        !user.roles.includes('ADMIN')
+      ) {
         filters.nidn = user.nidn;
-      } else if (user.roles.includes('KAPRODI') && !user.roles.includes('ADMIN')) {
+      } else if (
+        (user.roles.includes('KAPRODI') || user.roles.includes('KOORD_TA')) &&
+        !user.roles.includes('ADMIN')
+      ) {
         filters.prodiId = user.prodiId;
       }
 
@@ -51,11 +59,33 @@ export class EscalationController {
       }
 
       const { statusRespons, catatanTindakLanjut } = patchEscalationSchema.parse(req.body);
+      const user = req.user!;
+      let scope: { nidn?: string; prodiId?: number } | undefined;
+      if (!user.roles.includes('ADMIN')) {
+        if (user.roles.includes('KAPRODI') || user.roles.includes('KOORD_TA')) {
+          if (!user.prodiId) {
+            sendError(res, 'Akun tidak memiliki cakupan program studi', 403, 'FORBIDDEN');
+            return;
+          }
+          scope = { prodiId: user.prodiId };
+        } else if (user.roles.includes('DOSEN_WALI') || user.roles.includes('DOSBING_TA')) {
+          if (!user.nidn) {
+            sendError(res, 'Akun dosen tidak terhubung dengan NIDN', 403, 'FORBIDDEN');
+            return;
+          }
+          scope = { nidn: user.nidn };
+        } else {
+          sendError(res, 'Peran tidak memiliki akses tindak lanjut eskalasi', 403, 'FORBIDDEN');
+          return;
+        }
+      }
+
       const updated = await EscalationService.updateEscalationStatus(
         escId,
         statusRespons,
-        req.user?.userId,
-        catatanTindakLanjut
+        user.userId,
+        catatanTindakLanjut,
+        scope
       );
 
       sendSuccess(res, updated, 'Tindak lanjut eskalasi berhasil dicatat');

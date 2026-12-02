@@ -31,23 +31,49 @@ class AnalyticsService {
         }
         sql += ` GROUP BY p.prodi_id, p.kode_prodi, p.nama_prodi ORDER BY p.prodi_id ASC `;
         const res = await (0, database_1.query)(sql, params);
-        // Ambil bottleneck analytics
+        // Ambil bottleneck analytics (mv_bottleneck_milestone tidak punya kolom prodi_id)
         const bottleneckSql = `
-      SELECT * FROM mv_bottleneck_milestone
-      ${prodiId ? ' WHERE prodi_id = $1 ' : ''}
+      SELECT tm.tahap,
+             COUNT(DISTINCT ta.nim) AS jumlah_mahasiswa,
+             ROUND(AVG(COALESCE(tm.tgl_selesai, CURRENT_DATE) - tm.tgl_mulai), 1)
+               AS rata_rata_durasi_hari
+      FROM ta_milestone tm
+      JOIN tugas_akhir ta ON ta.ta_id = tm.ta_id
+      GROUP BY tm.tahap
+      ORDER BY jumlah_mahasiswa DESC
+      LIMIT 20
     `;
-        const bottleneckRes = await (0, database_1.query)(bottleneckSql, params);
-        // Ambil tren kelulusan semester lampau (simulasi agregat tren historis)
-        const trends = [
-            { semester: '2023/2024 Genap', rasioKtw: 68.5 },
-            { semester: '2024/2025 Ganjil', rasioKtw: 72.0 },
-            { semester: '2024/2025 Genap', rasioKtw: 74.8 },
-            { semester: '2025/2026 Ganjil', rasioKtw: 79.2 },
-        ];
+        const bottleneckRes = await (0, database_1.query)(bottleneckSql, []);
+        const trendParams = [];
+        let trendProdiFilter = '';
+        if (prodiId) {
+            trendParams.push(prodiId);
+            trendProdiFilter = `AND m.prodi_id = $1`;
+        }
+        const trendsRes = await (0, database_1.query)(`WITH semester_scans AS (
+         SELECT DISTINCT ON (semester_id) scan_id, semester_id
+         FROM scan_run
+         WHERE status = 'SELESAI'
+         ORDER BY semester_id, waktu_selesai DESC NULLS LAST, scan_id DESC
+       )
+       SELECT s.tahun_ajaran || ' ' || s.jenis AS semester,
+              COUNT(rs.risk_id) AS jumlah_mahasiswa,
+              ROUND(
+                COUNT(rs.risk_id) FILTER (WHERE rs.status = 'HIJAU')::NUMERIC
+                / NULLIF(COUNT(rs.risk_id), 0) * 100,
+                2
+              ) AS rasio_risiko_rendah
+       FROM semester_scans ss
+       JOIN semester s ON s.semester_id = ss.semester_id
+       JOIN risk_score rs ON rs.scan_id = ss.scan_id
+       JOIN mahasiswa m ON m.nim = rs.nim
+       WHERE true ${trendProdiFilter}
+       GROUP BY s.semester_id, s.tahun_ajaran, s.jenis
+       ORDER BY s.semester_id ASC`, trendParams);
         return {
             prodiList: res.rows,
             bottlenecks: bottleneckRes.rows,
-            trends,
+            trends: trendsRes.rows,
             timestamp: new Date().toISOString(),
         };
     }

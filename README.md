@@ -1,13 +1,13 @@
-# Early Warning System (EWS) Keterlambatan Kelulusan Mahasiswa - Backend REST API
+# Early Warning System (EWS) Keterlambatan Kelulusan Mahasiswa
 
-Backend REST API untuk sistem pendukung keputusan (Decision Support System) **Early Warning System (EWS) Keterlambatan Kelulusan Mahasiswa** Universitas Dinamika berbasis **Node.js + Express.js + TypeScript + PostgreSQL**, 
+Frontend per peran dan REST API untuk sistem pendukung keputusan **Early Warning System (EWS) Keterlambatan Kelulusan Mahasiswa** Universitas Dinamika berbasis **React + Node.js + Express.js + TypeScript + PostgreSQL**.
 ---
 
 ## 1. Fitur Utama
 
 - **Multi-Factor Risk Scoring Engine (BRL-01, BRL-02, BRL-03)**:
-  - 4 Pilar: Tugas Akhir (40%), Akademik (30%), Non-Akademik/SSKM (15%), Keuangan (15%).
-  - Klasifikasi: Hijau (0–39), Kuning (40–69), Merah (70–100).
+  - 4 Pilar: Tugas Akhir, Akademik, Non-Akademik/SSKM, dan Keuangan; bobot dibaca dari `config_rule`.
+  - Klasifikasi Hijau/Kuning/Merah memakai ambang yang tersimpan di database.
   - Normalisasi bobot dinamis jika pilar data tidak lengkap atau mahasiswa belum mengambil TA aktif.
 - **Aturan Override & Batas Bawah**:
   - **BRL-04**: TA diperpanjang $\ge 2$ semester DAN SSKM di bawah ambang batas prodi $\rightarrow$ **Merah/Red Alert** otomatis.
@@ -15,16 +15,14 @@ Backend REST API untuk sistem pendukung keputusan (Decision Support System) **Ea
   - **BRL-08**: Tunggakan UKT yang memblokir ujian/sidang $\rightarrow$ minimal **Kuning**.
 - **Pelacakan Milestone TA & Deteksi Kemacetan (FR3, BRL-05)**:
   - Pelacakan alur: Proposal $\rightarrow$ Sempro $\rightarrow$ Bimbingan Rutin $\rightarrow$ Semhas $\rightarrow$ Sidang $\rightarrow$ Bebas Pustaka $\rightarrow$ Yudisium.
-  - Validasi syarat minimal 8 bimbingan terverifikasi.
-  - Deteksi bimbingan macet/pasif $> 30$ hari sejak log terakhir.
+  - Validasi jumlah bimbingan dan deteksi bimbingan macet memakai parameter database.
 - **Monitoring Akademik & Presensi (FR11, FR12, BRL-06)**:
-  - Peringatan dini presensi perkuliahan $< 75\%$ atau alpha $> 2\times$.
+  - Peringatan presensi dan alpha memakai batas yang tersimpan di database.
   - Checklist Yudisium otomatis: Bebas nilai E, skor TOEFL standar, Bebas Pustaka, kelulusan Smart Laboratory.
 - **Privasi Keuangan (BRL-14)**:
   - Sistem hanya mengembalikan status `LUNAS` atau `MENUNGGAK` tanpa pernah menampilkan nominal rupiah.
 - **Eskalasi Berjenjang (BRL-11)**:
-  - Status tidak membaik dalam $N = 3$ hari kerja $\rightarrow$ eskalasi Level 1 ke Dosen Wali.
-  - Tidak direspons dalam $M = 14$ hari $\rightarrow$ eskalasi Level 2 ke Kaprodi.
+  - Eskalasi Level 1 dan Level 2 memakai nilai N dan M dari database.
 - **Notifikasi Multi-Kanal dengan Failover (BRL-10, FR4)**:
   - Pengiriman via WhatsApp Gateway (Fonnte/Wablas) dengan fallback otomatis ke Email SMTP (Nodemailer).
 - **Akuntabilitas & Append-Only (BRL-16)**:
@@ -39,15 +37,18 @@ Backend REST API untuk sistem pendukung keputusan (Decision Support System) **Ea
 ## 2. Struktur Proyek
 
 ```
-backend/
+ews-dinamika/
+├── frontend/
+│   └── src/pages/                  # Dashboard per peran
 ├── src/
 │   ├── config/
 │   │   ├── database.ts             # Pool koneksi pg & query helper
 │   │   └── environment.ts          # Typed environment variables
 │   ├── database/
-│   │   ├── schema.sql              # DDL 26 tabel, view analitik, trigger PostgreSQL
+│   │   ├── schema.sql              # Tabel, view analitik, dan trigger PostgreSQL
 │   │   ├── migrate.ts              # Script eksekusi DDL migrasi
-│   │   └── seed.ts                 # Seeder data realistis 6 mahasiswa & 4 peran dosen
+│   │   ├── verify-data.ts          # Pemeriksaan jumlah record; tidak mengubah data
+│   │   └── seed.ts                 # Seed sintetis eksplisit untuk database simulasi
 │   ├── middlewares/
 │   │   ├── auth.middleware.ts      # Verifikasi JWT bearer token
 │   │   ├── role.middleware.ts      # Verifikasi peran RBAC
@@ -92,22 +93,9 @@ backend/
 
 ---
 
-## 3. Akun Pengguna untuk Pengujian
+## 3. Pengguna dan sumber data
 
-Semua akun di bawah menggunakan kata sandi: `password123`
-
-| Username | Peran | Deskripsi |
-|---|---|---|
-| `admin` | `ADMIN` | Administrator EWS & konfigurasi rule |
-| `kaprodi.si` | `KAPRODI` | Dr. Teguh Sutanto, M.Kom (Kaprodi S1 SI) |
-| `koord.ta` | `KOORD_TA` | Anik Vega Vitianingsih, M.T (Koordinator TA) |
-| `doswal.bagus` | `DOSEN_WALI`, `DOSBING_TA` | Bagus Satrio Wicaksono, M.Kom (Dosen Wali & Pembimbing) |
-| `26410105001` | `MAHASISWA` | Bagus Tilas H. (Status **HIJAU** / Aman, IPK 3.85, SSKM 180) |
-| `24410100007` | `MAHASISWA` | Michael C. (Status **MERAH** / Red Alert Override BRL-04) |
-| `24410100016` | `MAHASISWA` | Farrel Endra A. (Status **KUNING** / BRL-09 Sisa studi $\le 2$ sem) |
-| `24410100013` | `MAHASISWA` | Novian Ardi Z. (Status **KUNING** / Presensi $< 75\%$ & alpha $> 2\times$) |
-| `24410100015` | `MAHASISWA` | Dimitri Yusuf P. (Status **KUNING** / Bimbingan macet 45 hari) |
-| `24410100017` | `MAHASISWA` | Rafi Firdaus F. (Status **KUNING** / Tunggakan UKT blokir sidang) |
+Login dan profil diambil dari tabel `users`, `user_roles`, `mahasiswa`, dan `dosen`. Frontend tidak menyediakan akun demo atau kredensial bawaan. Dashboard peran hanya menampilkan data yang tersedia di PostgreSQL.
 
 ---
 
@@ -119,14 +107,14 @@ Semua akun di bawah menggunakan kata sandi: `password123`
 
 ### Langkah Menjalankan:
 1. Pastikan PostgreSQL berjalan dan database `ews_db` telah dibuat.
-2. Atur kredensial pada `.env` (default: host localhost, user `postgres`, password `root`, database `ews_db`).
-3. Jalankan migrasi basis data (membuat 26 tabel, view, dan trigger):
+2. Atur kredensial PostgreSQL dan rahasia aplikasi melalui environment lokal. Jangan commit file `.env`.
+3. Jalankan migrasi basis data:
    ```bash
    npm run migrate
    ```
-4. Jalankan seeder basis data:
+4. Periksa data yang telah dimuat oleh sistem sumber:
    ```bash
-   npm run seed
+   npm run check:data
    ```
 5. Jalankan server pengembangan:
    ```bash
@@ -142,9 +130,35 @@ Semua akun di bawah menggunakan kata sandi: `password123`
    npm run test:api
    ```
 
+7. Jalankan frontend pada terminal lain:
+   ```bash
+   cd frontend
+   npm run dev
+   ```
+
+### Database simulasi
+
+Seed berikut hanya untuk simulasi lokal. **Jangan arahkan ke database kerja atau produksi.** Buat database PostgreSQL baru khusus simulasi, dengan nama yang mengandung `sim` (misalnya `ews_simulation`), lalu atur `DB_NAME` dan kredensialnya di environment lokal. Setelah database kosong dimigrasikan, jalankan seed dengan opt-in eksplisit dan password akun demo dari environment:
+
+```bash
+npm run migrate
+EWS_ALLOW_SIMULATION_SEED=true SIMULATION_SEED_PASSWORD='password-lokal-anda' npm run seed:sim
+npm run check:data
+```
+
+Seed menolak `NODE_ENV=production`, nama database tanpa `sim`, serta database terisi yang belum mempunyai marker seed simulasi. Seed dapat dijalankan ulang pada database simulasi yang sudah ditandai. Untuk menguji tanpa menyimpan perubahan, tambahkan `SIMULATION_SEED_DRY_RUN=true` pada perintah seed.
+
+Akun simulasi yang dibuat: `demo.admin`, `demo.kaprodi`, `demo.koordta`, `demo.dosen`, serta `SIM202600001` sampai `SIM202600004` untuk mahasiswa. Semuanya memakai nilai `SIMULATION_SEED_PASSWORD` yang sama. Nilai ini tidak disimpan di source code; jangan gunakan password akun nyata.
+
+## 5. Data yang harus tersedia
+
+Pemindaian tidak menggunakan nilai aturan bawaan dari kode. Parameter berikut harus diisi pada `config_rule` untuk cakupan global atau program studi sebelum menjalankan scan: `BOBOT_TA`, `BOBOT_AKADEMIK`, `BOBOT_SSKM`, `BOBOT_KEUANGAN`, `BATAS_KUNING`, `BATAS_MERAH`, `PRESENSI_MIN`, `ALPHA_MAKS`, `BIMBINGAN_MIN`, `BIMBINGAN_MACET_HARI`, `PERPANJANGAN_TA_OVERRIDE`, `SISA_MASA_STUDI_MIN`, `SSKM_MIN`, `TOEFL_MIN`, `SCORE_TA_BIMBINGAN_MACET`, `SCORE_TA_BIMBINGAN_KURANG`, `SCORE_TA_PERPANJANGAN`, `SCORE_TA_MILESTONE_TERLAMBAT`, `SCORE_AKADEMIK_PRESENSI_RENDAH`, `SCORE_AKADEMIK_ALPHA_TINGGI`, `SCORE_AKADEMIK_NILAI_E`, `SCORE_AKADEMIK_TOEFL_RENDAH`, `SCORE_SSKM_POIN_KURANG`, `SCORE_SSKM_EVENT_TERLEWAT`, dan `SCORE_KEUANGAN_MENUNGGAK`. Eskalasi memerlukan konfigurasi global `N_HARI` dan `M_HARI`. Scan otomatis memerlukan `SCAN_HARI` (0=minggu hingga 6=sabtu), `SCAN_JAM` (0-23), dan `SCAN_MENIT` (0-59); tanpa ketiga nilai tersebut, scan otomatis tidak dijadwalkan. Admin dapat mengatur semuanya pada halaman konfigurasi, dan perubahan jadwal berlaku tanpa restart server.
+
+Skema saat ini belum menyimpan tanggal kelulusan/riwayat lulusan, sehingga rasio HIJAU bukan metrik kelulusan tepat waktu. `angkatan` diturunkan dari `mahasiswa.tgl_masuk`. Data action plan, konseling, notifikasi, dan aturan tidak ditampilkan sebagai contoh apabila tabel terkait kosong.
+
 ---
 
-## 5. Ringkasan Endpoint Inti
+## 6. Ringkasan Endpoint Inti
 
 Base URL: `http://localhost:5000/api/v1`
 
@@ -157,14 +171,16 @@ Base URL: `http://localhost:5000/api/v1`
 | `GET` | `/api/v1/students/me/risk` | `MAHASISWA` | Skor total, gauge status, dan 4 pilar pribadi |
 | `GET` | `/api/v1/advisees` | `DOSEN_WALI`, `DOSBING_TA` | Matriks mahasiswa bimbingan at-risk (Kuning & Merah) |
 | `GET` | `/api/v1/students/:id/risk` | Sesuai Scoping RBAC | Detail pemicu, riwayat tren, presensi, UKT |
-| `GET` | `/api/v1/students/:id/milestones` | Sesuai Scoping RBAC | Milestone TA, status macet $> 30$ hari, validasi $\ge 8$ bimbingan |
+| `GET` | `/api/v1/students/:id/milestones` | Sesuai Scoping RBAC | Milestone TA dan ringkasan bimbingan |
+| `GET` | `/api/v1/students/:id/counseling` | Dosen terkait / mahasiswa terkait | Riwayat konseling tersimpan |
 | `POST` | `/api/v1/students/:id/counseling` | Dosen Terkait | Mencatat hasil konseling (append-only) |
+| `GET` | `/api/v1/notifications` | Semua Peran | Notifikasi milik pengguna aktif |
 | `GET` | `/api/v1/action-plans/:id` | Mhs / Dosen / Admin | Detail action plan perbaikan |
 | `PATCH` | `/api/v1/action-plans/:id` | Mhs / Dosen / Admin | Memperbarui status pelaksanaan action plan |
 | `GET` | `/api/v1/escalations` | Dosen / Kaprodi / Admin | Antrean kasus Red Alert / evaluasi N & M hari |
 | `PATCH` | `/api/v1/escalations/:id` | Kaprodi / Dosen / Admin | Mencatat tindak lanjut kasus eskalasi |
-| `GET` | `/api/v1/analytics/ktw` | `KAPRODI`, `KOORD_TA`, `ADMIN` | Kesehatan KTW prodi & bottleneck analytics |
-| `GET` | `/api/v1/reports/export` | `KAPRODI`, `ADMIN` | Ekspor laporan eksekutif PDF / Excel |
+| `GET` | `/api/v1/analytics/ktw` | `KAPRODI`, `KOORD_TA`, `ADMIN` | Distribusi status risiko per prodi dan bottleneck TA dari data tersimpan |
+| `GET` | `/api/v1/reports/export` | `KAPRODI`, `ADMIN` | Ringkasan laporan JSON dari database |
 | `GET` | `/api/v1/config` | `ADMIN`, `KAPRODI` | Membaca konfigurasi bobot, ambang batas, N, M |
 | `PUT` | `/api/v1/config` | `ADMIN` | Mengubah bobot & ambang batas tanpa re-deploy |
 | `POST` | `/api/v1/scans` | `ADMIN` | Menjalankan pemindaian manual (202 Accepted) |

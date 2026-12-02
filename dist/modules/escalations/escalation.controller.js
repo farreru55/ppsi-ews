@@ -22,10 +22,14 @@ class EscalationController {
                 offset,
             };
             // Terapkan cakupan data RBAC
-            if (user.roles.includes('DOSEN_WALI') && !user.roles.includes('KAPRODI') && !user.roles.includes('ADMIN')) {
+            if ((user.roles.includes('DOSEN_WALI') || user.roles.includes('DOSBING_TA')) &&
+                !user.roles.includes('KAPRODI') &&
+                !user.roles.includes('KOORD_TA') &&
+                !user.roles.includes('ADMIN')) {
                 filters.nidn = user.nidn;
             }
-            else if (user.roles.includes('KAPRODI') && !user.roles.includes('ADMIN')) {
+            else if ((user.roles.includes('KAPRODI') || user.roles.includes('KOORD_TA')) &&
+                !user.roles.includes('ADMIN')) {
                 filters.prodiId = user.prodiId;
             }
             const data = await escalation_service_1.EscalationService.getEscalations(filters);
@@ -48,7 +52,29 @@ class EscalationController {
                 return;
             }
             const { statusRespons, catatanTindakLanjut } = patchEscalationSchema.parse(req.body);
-            const updated = await escalation_service_1.EscalationService.updateEscalationStatus(escId, statusRespons, req.user?.userId, catatanTindakLanjut);
+            const user = req.user;
+            let scope;
+            if (!user.roles.includes('ADMIN')) {
+                if (user.roles.includes('KAPRODI') || user.roles.includes('KOORD_TA')) {
+                    if (!user.prodiId) {
+                        (0, response_util_1.sendError)(res, 'Akun tidak memiliki cakupan program studi', 403, 'FORBIDDEN');
+                        return;
+                    }
+                    scope = { prodiId: user.prodiId };
+                }
+                else if (user.roles.includes('DOSEN_WALI') || user.roles.includes('DOSBING_TA')) {
+                    if (!user.nidn) {
+                        (0, response_util_1.sendError)(res, 'Akun dosen tidak terhubung dengan NIDN', 403, 'FORBIDDEN');
+                        return;
+                    }
+                    scope = { nidn: user.nidn };
+                }
+                else {
+                    (0, response_util_1.sendError)(res, 'Peran tidak memiliki akses tindak lanjut eskalasi', 403, 'FORBIDDEN');
+                    return;
+                }
+            }
+            const updated = await escalation_service_1.EscalationService.updateEscalationStatus(escId, statusRespons, user.userId, catatanTindakLanjut, scope);
             (0, response_util_1.sendSuccess)(res, updated, 'Tindak lanjut eskalasi berhasil dicatat');
         }
         catch (error) {

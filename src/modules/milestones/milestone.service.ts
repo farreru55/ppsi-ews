@@ -2,10 +2,25 @@ import { query } from '../../config/database';
 
 export class MilestoneService {
   static async getStudentMilestones(nim: string) {
+    const configRes = await query(
+      `SELECT cr.parameter, cr.nilai
+       FROM config_rule cr
+       JOIN mahasiswa m ON cr.prodi_id = m.prodi_id OR cr.prodi_id IS NULL
+       WHERE m.nim = $1 AND cr.is_aktif = true
+         AND cr.parameter IN ('BIMBINGAN_MIN', 'BIMBINGAN_MACET_HARI')
+       ORDER BY cr.prodi_id NULLS LAST`,
+      [nim]
+    );
+    const config = new Map<string, number>();
+    for (const row of configRes.rows) {
+      if (!config.has(row.parameter)) config.set(row.parameter, Number(row.nilai));
+    }
+
     // 1. Ambil TA aktif mahasiswa
     const taRes = await query(
       `SELECT ta.ta_id, ta.jenis, ta.judul, ta.jml_perpanjangan, ta.tgl_batas,
-              ta.status_bebas_pustaka, ta.tgl_bebas_pustaka,
+              (ta.tgl_bebas_pustaka IS NOT NULL) AS status_bebas_pustaka,
+              ta.tgl_bebas_pustaka,
               s.tahun_ajaran, s.jenis as jenis_semester
        FROM tugas_akhir ta
        LEFT JOIN semester s ON ta.semester_mulai_id = s.semester_id
@@ -22,10 +37,10 @@ export class MilestoneService {
         bimbingan: {
           total: 0,
           terverifikasi: 0,
-          syaratMinimal: 8,
-          memenuhiSyarat: false,
+          syaratMinimal: config.get('BIMBINGAN_MIN') ?? null,
+          memenuhiSyarat: null,
           hariSejakTerakhir: null,
-          isMacet: false,
+          isMacet: null,
           logs: [],
         },
       };
@@ -59,15 +74,14 @@ export class MilestoneService {
     const lastBimbinganDate = logs[0]?.tgl_bimbingan;
 
     let hariSejakTerakhir: number | null = null;
-    let isMacet = false;
+    const macetThreshold = config.get('BIMBINGAN_MACET_HARI') ?? null;
+    let isMacet: boolean | null = macetThreshold == null ? null : false;
 
-    if (lastBimbinganDate) {
+    if (lastBimbinganDate && macetThreshold != null) {
       const diffTime = Math.abs(Date.now() - new Date(lastBimbinganDate).getTime());
       hariSejakTerakhir = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-      if (hariSejakTerakhir > 30) {
-        isMacet = true;
-      }
-    } else {
+      isMacet = hariSejakTerakhir > macetThreshold;
+    } else if (!lastBimbinganDate && macetThreshold != null) {
       isMacet = true;
     }
 
@@ -87,8 +101,10 @@ export class MilestoneService {
       bimbingan: {
         total: totalBimbingan,
         terverifikasi: verifiedBimbingan,
-        syaratMinimal: 8,
-        memenuhiSyarat: verifiedBimbingan >= 8,
+        syaratMinimal: config.get('BIMBINGAN_MIN') ?? null,
+        memenuhiSyarat: config.get('BIMBINGAN_MIN') == null
+          ? null
+          : verifiedBimbingan >= config.get('BIMBINGAN_MIN')!,
         hariSejakTerakhir,
         isMacet,
         logs,

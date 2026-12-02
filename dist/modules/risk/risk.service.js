@@ -1,29 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.RiskService = exports.DEFAULT_PROPOSED_POINTS = void 0;
+exports.RiskService = void 0;
 const database_1 = require("../../config/database");
 const logger_util_1 = require("../../utils/logger.util");
-exports.DEFAULT_PROPOSED_POINTS = {
-    ta: {
-        bimbinganMacet: 35,
-        bimbinganKurang: 25,
-        perpanjangan: 25,
-        milestoneTerlambat: 15,
-    },
-    akademik: {
-        presensiRendah: 40,
-        alphaTinggi: 25,
-        adaNilaiE: 25,
-        toeflRendah: 10,
-    },
-    sskm: {
-        poinKurang: 60,
-        eventWajibAbsen: 40,
-    },
-    keuangan: {
-        menunggak: 100,
-    },
-};
 class RiskService {
     /**
      * Mengambil konfigurasi aktif (bobot, ambang batas, dsb) untuk prodi tertentu atau global.
@@ -38,27 +17,70 @@ class RiskService {
                 configMap.set(row.parameter, parseFloat(row.nilai));
             }
         }
+        const requiredParameters = [
+            'BOBOT_TA', 'BOBOT_AKADEMIK', 'BOBOT_SSKM', 'BOBOT_KEUANGAN',
+            'BATAS_KUNING', 'BATAS_MERAH', 'PRESENSI_MIN', 'ALPHA_MAKS',
+            'BIMBINGAN_MIN', 'BIMBINGAN_MACET_HARI', 'PERPANJANGAN_TA_OVERRIDE',
+            'SISA_MASA_STUDI_MIN', 'SSKM_MIN', 'TOEFL_MIN',
+            'SCORE_TA_BIMBINGAN_MACET', 'SCORE_TA_BIMBINGAN_KURANG',
+            'SCORE_TA_PERPANJANGAN', 'SCORE_TA_MILESTONE_TERLAMBAT',
+            'SCORE_AKADEMIK_PRESENSI_RENDAH', 'SCORE_AKADEMIK_ALPHA_TINGGI',
+            'SCORE_AKADEMIK_NILAI_E', 'SCORE_AKADEMIK_TOEFL_RENDAH',
+            'SCORE_SSKM_POIN_KURANG', 'SCORE_SSKM_EVENT_TERLEWAT',
+            'SCORE_KEUANGAN_MENUNGGAK',
+        ];
+        const missingParameters = requiredParameters.filter((parameter) => !configMap.has(parameter));
+        if (missingParameters.length > 0) {
+            const error = new Error(`Konfigurasi EWS belum lengkap di database: ${missingParameters.join(', ')}`);
+            error.statusCode = 503;
+            error.code = 'EWS_CONFIG_INCOMPLETE';
+            throw error;
+        }
+        const value = (parameter) => configMap.get(parameter);
         return {
-            bobotTa: configMap.get('BOBOT_TA') ?? 40,
-            bobotAkademik: configMap.get('BOBOT_AKADEMIK') ?? 30,
-            bobotSskm: configMap.get('BOBOT_SSKM') ?? 15,
-            bobotKeuangan: configMap.get('BOBOT_KEUANGAN') ?? 15,
-            batasKuning: configMap.get('BATAS_KUNING') ?? 40,
-            batasMerah: configMap.get('BATAS_MERAH') ?? 70,
-            presensiMin: configMap.get('PRESENSI_MIN') ?? 75,
-            alphaMaks: configMap.get('ALPHA_MAKS') ?? 2,
-            bimbinganMin: configMap.get('BIMBINGAN_MIN') ?? 8,
-            bimbinganMacetHari: configMap.get('BIMBINGAN_MACET_HARI') ?? 30,
-            perpanjanganTaOverride: configMap.get('PERPANJANGAN_TA_OVERRIDE') ?? 2,
-            sisaMasaStudiMin: configMap.get('SISA_MASA_STUDI_MIN') ?? 2,
-            ambangSskmProdi: 100, // threshold poin SSKM minimum
-            ambangToeflProdi: 450, // threshold skor TOEFL
+            rules: {
+                bobotTa: value('BOBOT_TA'),
+                bobotAkademik: value('BOBOT_AKADEMIK'),
+                bobotSskm: value('BOBOT_SSKM'),
+                bobotKeuangan: value('BOBOT_KEUANGAN'),
+                batasKuning: value('BATAS_KUNING'),
+                batasMerah: value('BATAS_MERAH'),
+                presensiMin: value('PRESENSI_MIN'),
+                alphaMaks: value('ALPHA_MAKS'),
+                bimbinganMin: value('BIMBINGAN_MIN'),
+                bimbinganMacetHari: value('BIMBINGAN_MACET_HARI'),
+                perpanjanganTaOverride: value('PERPANJANGAN_TA_OVERRIDE'),
+                sisaMasaStudiMin: value('SISA_MASA_STUDI_MIN'),
+                ambangSskmProdi: value('SSKM_MIN'),
+                ambangToeflProdi: value('TOEFL_MIN'),
+            },
+            proposedPoints: {
+                ta: {
+                    bimbinganMacet: value('SCORE_TA_BIMBINGAN_MACET'),
+                    bimbinganKurang: value('SCORE_TA_BIMBINGAN_KURANG'),
+                    perpanjangan: value('SCORE_TA_PERPANJANGAN'),
+                    milestoneTerlambat: value('SCORE_TA_MILESTONE_TERLAMBAT'),
+                },
+                akademik: {
+                    presensiRendah: value('SCORE_AKADEMIK_PRESENSI_RENDAH'),
+                    alphaTinggi: value('SCORE_AKADEMIK_ALPHA_TINGGI'),
+                    adaNilaiE: value('SCORE_AKADEMIK_NILAI_E'),
+                    toeflRendah: value('SCORE_AKADEMIK_TOEFL_RENDAH'),
+                },
+                sskm: {
+                    poinKurang: value('SCORE_SSKM_POIN_KURANG'),
+                    eventWajibAbsen: value('SCORE_SSKM_EVENT_TERLEWAT'),
+                },
+                keuangan: {
+                    menunggak: value('SCORE_KEUANGAN_MENUNGGAK'),
+                },
+            },
         };
     }
     /**
      * Menghitung skor risiko untuk satu orang mahasiswa berdasarkan snapshot terkini.
      */
-    static async calculateStudentRisk(nim, proposedPoints = exports.DEFAULT_PROPOSED_POINTS) {
+    static async calculateStudentRisk(nim) {
         // 1. Ambil info mahasiswa & prodi
         const mhsRes = await (0, database_1.query)(`SELECT m.nim, m.nama, m.prodi_id, EXTRACT(YEAR FROM m.tgl_masuk)::int AS angkatan, m.status_aktif 
        FROM mahasiswa m WHERE m.nim = $1`, [nim]);
@@ -66,7 +88,7 @@ class RiskService {
             throw new Error(`Mahasiswa dengan NIM ${nim} tidak ditemukan`);
         }
         const mhs = mhsRes.rows[0];
-        const config = await this.getConfig(mhs.prodi_id);
+        const { rules: config, proposedPoints } = await this.getConfig(mhs.prodi_id);
         const detailPemicu = {
             ta: [],
             akademik: [],
@@ -85,14 +107,14 @@ class RiskService {
        LEFT JOIN ta_milestone tm ON ta.ta_id = tm.ta_id AND tm.status = 'BERJALAN'
        WHERE ta.nim = $1
        ORDER BY ta.ta_id DESC LIMIT 1`, [nim]);
-        let jmlPerpanjanganTa = 0;
+        let jmlPerpanjanganTa = null;
         if (taRes.rows.length > 0) {
             taBerlaku = true;
             const ta = taRes.rows[0];
-            jmlPerpanjanganTa = Number(ta.jml_perpanjangan || 0);
+            jmlPerpanjanganTa = ta.jml_perpanjangan == null ? null : Number(ta.jml_perpanjangan);
             let rawPointsTa = 0;
             const jmlBimbingan = Number(ta.jml_bimbingan_valid || 0);
-            // Cek bimbingan macet > 30 hari
+            // Cek bimbingan macet memakai ambang konfigurasi prodi.
             if (ta.tgl_bimbingan_terakhir) {
                 const lastDate = new Date(ta.tgl_bimbingan_terakhir);
                 const diffDays = Math.floor((Date.now() - lastDate.getTime()) / (1000 * 60 * 60 * 24));
@@ -124,7 +146,7 @@ class RiskService {
                 });
             }
             // Cek perpanjangan semester
-            if (jmlPerpanjanganTa >= 1) {
+            if (jmlPerpanjanganTa != null && jmlPerpanjanganTa >= 1) {
                 rawPointsTa += proposedPoints.ta.perpanjangan;
                 detailPemicu.ta.push({
                     kode: 'TA_DIPERPANJANG',
@@ -148,13 +170,15 @@ class RiskService {
        FROM snapshot_mahasiswa 
        WHERE nim = $1 
        ORDER BY snapshot_id DESC LIMIT 1`, [nim]);
-        let sisaMasaStudi = 8;
+        let sisaMasaStudi = null;
         if (akadRes.rows.length === 0) {
             dataTidakLengkap = true;
         }
         else {
             const akad = akadRes.rows[0];
-            sisaMasaStudi = Number(akad.sisa_masa_studi);
+            sisaMasaStudi = akad.sisa_masa_studi == null ? null : Number(akad.sisa_masa_studi);
+            if (sisaMasaStudi == null)
+                dataTidakLengkap = true;
             let rawPointsAkad = 0;
             // Presensi per mata kuliah semester berjalan
             const presensiRes = await (0, database_1.query)(`SELECT pm.kode_mk, mk.nama_mk, pm.jml_pertemuan, pm.jml_hadir,
@@ -162,13 +186,25 @@ class RiskService {
                 (pm.jml_pertemuan - pm.jml_hadir) as jml_alpha
          FROM presensi_matkul pm
          JOIN mata_kuliah mk ON pm.kode_mk = mk.kode_mk
-         WHERE pm.nim = $1`, [nim]);
+         WHERE pm.nim = $1
+           AND pm.scan_id = (
+             SELECT scan_id
+             FROM snapshot_mahasiswa
+             WHERE nim = $1
+             ORDER BY snapshot_id DESC
+             LIMIT 1
+           )`, [nim]);
             let adaPresensiRendah = false;
             let adaAlphaTinggi = false;
+            if (presensiRes.rows.length === 0)
+                dataTidakLengkap = true;
             for (const p of presensiRes.rows) {
-                const persentase = parseFloat(p.persentase || '0');
+                const persentase = p.persentase == null ? null : Number(p.persentase);
                 const alpha = parseInt(p.jml_alpha || '0', 10);
-                if (persentase < config.presensiMin) {
+                if (persentase == null) {
+                    dataTidakLengkap = true;
+                }
+                else if (persentase < config.presensiMin) {
                     adaPresensiRendah = true;
                     detailPemicu.akademik.push({
                         kode: 'PRESENSI_RENDAH',
@@ -192,8 +228,11 @@ class RiskService {
             if (adaAlphaTinggi)
                 rawPointsAkad += proposedPoints.akademik.alphaTinggi;
             // Nilai E
-            const jmlNilaiE = Number(akad.jml_nilai_e || 0);
-            if (jmlNilaiE > 0) {
+            const jmlNilaiE = akad.jml_nilai_e == null ? null : Number(akad.jml_nilai_e);
+            if (jmlNilaiE == null) {
+                dataTidakLengkap = true;
+            }
+            else if (jmlNilaiE > 0) {
                 rawPointsAkad += proposedPoints.akademik.adaNilaiE;
                 detailPemicu.akademik.push({
                     kode: 'MEMILIKI_NILAI_E',
@@ -203,7 +242,7 @@ class RiskService {
             }
             // TOEFL di semester akhir (sisa masa studi <= 2)
             const skorToefl = akad.skor_toefl ? Number(akad.skor_toefl) : null;
-            if (sisaMasaStudi <= 2 && (!skorToefl || skorToefl < config.ambangToeflProdi)) {
+            if (sisaMasaStudi != null && sisaMasaStudi <= config.sisaMasaStudiMin && skorToefl != null && skorToefl < config.ambangToeflProdi) {
                 rawPointsAkad += proposedPoints.akademik.toeflRendah;
                 detailPemicu.akademik.push({
                     kode: 'TOEFL_BELUM_MEMENUHI',
@@ -211,19 +250,26 @@ class RiskService {
                     skor: skorToefl,
                 });
             }
+            else if (sisaMasaStudi != null && sisaMasaStudi <= config.sisaMasaStudiMin && skorToefl == null) {
+                dataTidakLengkap = true;
+            }
             skorAkademik = Math.min(100, rawPointsAkad);
         }
         // 4. Evaluasi Pilar Non-Akademik / SSKM
         let skorNonAkademik = null;
-        let totalPoinSskm = 0;
+        let totalPoinSskm = null;
         const sskmRes = await (0, database_1.query)(`SELECT total_poin_sskm AS total_poin, jml_event_wajib_terlewat FROM snapshot_mahasiswa WHERE nim = $1 ORDER BY snapshot_id DESC LIMIT 1`, [nim]);
         if (sskmRes.rows.length === 0) {
             dataTidakLengkap = true;
         }
         else {
-            totalPoinSskm = Number(sskmRes.rows[0].total_poin || 0);
+            totalPoinSskm = sskmRes.rows[0].total_poin == null
+                ? null
+                : Number(sskmRes.rows[0].total_poin);
+            if (totalPoinSskm == null)
+                dataTidakLengkap = true;
             let rawPointsSskm = 0;
-            if (totalPoinSskm < config.ambangSskmProdi) {
+            if (totalPoinSskm != null && totalPoinSskm < config.ambangSskmProdi) {
                 rawPointsSskm += proposedPoints.sskm.poinKurang;
                 detailPemicu.nonAkademik.push({
                     kode: 'SSKM_BELUM_CUKUP',
@@ -232,8 +278,12 @@ class RiskService {
                     ambang: config.ambangSskmProdi,
                 });
             }
-            const missedCount = Number(sskmRes.rows[0].jml_event_wajib_terlewat || 0);
-            if (missedCount > 0) {
+            const missedCount = sskmRes.rows[0].jml_event_wajib_terlewat == null
+                ? null
+                : Number(sskmRes.rows[0].jml_event_wajib_terlewat);
+            if (missedCount == null)
+                dataTidakLengkap = true;
+            if (missedCount != null && missedCount > 0) {
                 rawPointsSskm += proposedPoints.sskm.eventWajibAbsen;
                 detailPemicu.nonAkademik.push({
                     kode: 'EVENT_WAJIB_TERLEWAT',
@@ -241,11 +291,13 @@ class RiskService {
                     jumlah: missedCount,
                 });
             }
-            skorNonAkademik = Math.min(100, rawPointsSskm);
+            skorNonAkademik = totalPoinSskm == null || missedCount == null
+                ? null
+                : Math.min(100, rawPointsSskm);
         }
         // 5. Evaluasi Pilar Keuangan (Tanpa Nominal Rupiah - BRL-14)
         let skorKeuangan = null;
-        let tunggakanMemblokir = false;
+        let tunggakanMemblokir = null;
         const keuRes = await (0, database_1.query)(`SELECT status_ukt AS status, memblokir_pendaftaran FROM snapshot_mahasiswa 
        WHERE nim = $1 ORDER BY snapshot_id DESC LIMIT 1`, [nim]);
         if (keuRes.rows.length === 0) {
@@ -253,7 +305,9 @@ class RiskService {
         }
         else {
             const keu = keuRes.rows[0];
-            tunggakanMemblokir = Boolean(keu.memblokir_pendaftaran);
+            tunggakanMemblokir = keu.memblokir_pendaftaran == null
+                ? null
+                : Boolean(keu.memblokir_pendaftaran);
             if (keu.status === 'MENUNGGAK') {
                 skorKeuangan = proposedPoints.keuangan.menunggak;
                 detailPemicu.keuangan.push({
@@ -262,8 +316,11 @@ class RiskService {
                     memblokirPendaftaran: tunggakanMemblokir,
                 });
             }
-            else {
+            else if (keu.status === 'LUNAS') {
                 skorKeuangan = 0;
+            }
+            else {
+                dataTidakLengkap = true;
             }
         }
         // 6. Normalisasi Bobot Dinamis
@@ -301,7 +358,11 @@ class RiskService {
         // 8. Evaluasi Aturan Override
         let overrideRed = false;
         // BRL-04: Override Red Alert bila TA diperpanjang >= 2 semester DAN SSKM < ambang prodi
-        if (jmlPerpanjanganTa >= config.perpanjanganTaOverride && totalPoinSskm < config.ambangSskmProdi) {
+        if (taBerlaku &&
+            jmlPerpanjanganTa != null &&
+            jmlPerpanjanganTa >= config.perpanjanganTaOverride &&
+            totalPoinSskm != null &&
+            totalPoinSskm < config.ambangSskmProdi) {
             status = 'MERAH';
             overrideRed = true;
             detailPemicu.ta.push({
@@ -310,7 +371,7 @@ class RiskService {
             });
         }
         // BRL-09: Sisa masa studi <= 2 semester dan belum lulus: minimal Kuning
-        if (sisaMasaStudi <= config.sisaMasaStudiMin && status === 'HIJAU') {
+        if (sisaMasaStudi != null && sisaMasaStudi <= config.sisaMasaStudiMin && status === 'HIJAU') {
             status = 'KUNING';
             detailPemicu.akademik.push({
                 kode: 'SISA_STUDI_KRITIS',
@@ -318,7 +379,7 @@ class RiskService {
             });
         }
         // BRL-08: Tunggakan UKT memblokir ujian/sidang: minimal Kuning
-        if (tunggakanMemblokir && status === 'HIJAU') {
+        if (tunggakanMemblokir === true && status === 'HIJAU') {
             status = 'KUNING';
             detailPemicu.keuangan.push({
                 kode: 'TUNGGAKAN_MEMBLOKIR_UJIAN',
@@ -380,7 +441,13 @@ class RiskService {
             const semRes = await (0, database_1.query)('SELECT semester_id FROM semester WHERE is_aktif = true LIMIT 1');
             if (semRes.rows.length === 0) {
                 const anySem = await (0, database_1.query)('SELECT semester_id FROM semester ORDER BY semester_id DESC LIMIT 1');
-                semId = anySem.rows[0]?.semester_id || 1;
+                if (anySem.rows.length === 0) {
+                    const error = new Error('Tidak ada data semester di database untuk menjalankan pemindaian.');
+                    error.statusCode = 409;
+                    error.code = 'SEMESTER_NOT_CONFIGURED';
+                    throw error;
+                }
+                semId = anySem.rows[0].semester_id;
             }
             else {
                 semId = semRes.rows[0].semester_id;
@@ -394,6 +461,7 @@ class RiskService {
             // Ambil seluruh mahasiswa aktif
             const studentsRes = await (0, database_1.query)('SELECT nim FROM mahasiswa WHERE status_aktif = true ORDER BY nim ASC');
             let count = 0;
+            const failures = [];
             for (const mhs of studentsRes.rows) {
                 try {
                     const result = await this.calculateStudentRisk(mhs.nim);
@@ -418,24 +486,36 @@ class RiskService {
                 }
                 catch (studentErr) {
                     console.error(`Error calculating risk for student ${mhs.nim}:`, studentErr);
+                    failures.push(mhs.nim);
                 }
             }
-            // Update scan_run status SELESAI
+            const status = failures.length === 0
+                ? 'SELESAI'
+                : count === 0
+                    ? 'GAGAL'
+                    : 'SEBAGIAN';
             await (0, database_1.query)(`UPDATE scan_run 
-         SET status = 'SELESAI', waktu_selesai = NOW(), jml_mahasiswa = $1 
-         WHERE scan_id = $2`, [count, scanId]);
+         SET status = $1, waktu_selesai = NOW(), jml_mahasiswa = $2
+         WHERE scan_id = $3`, [status, count, scanId]);
             await (0, logger_util_1.recordAuditLog)({
                 userId: adminUserId,
-                aksi: 'SCAN_COMPLETED',
+                aksi: failures.length ? 'SCAN_PARTIAL_OR_FAILED' : 'SCAN_COMPLETED',
                 namaTabel: 'scan_run',
                 recordId: String(scanId),
-                dataBaru: { scanId, jenis, totalMahasiswa: count, status: 'SELESAI' },
+                dataBaru: { scanId, jenis, totalMahasiswa: count, totalGagal: failures.length, status },
             });
+            if (failures.length > 0 && count === 0) {
+                const error = new Error(`Pemindaian gagal untuk seluruh ${failures.length} mahasiswa. Periksa konfigurasi dan data sumber.`);
+                error.statusCode = 503;
+                error.code = 'SCAN_FAILED';
+                throw error;
+            }
             return {
                 scanId,
                 jenis,
-                status: 'SELESAI',
+                status,
                 jmlMahasiswa: count,
+                jmlGagal: failures.length,
             };
         }
         catch (err) {
