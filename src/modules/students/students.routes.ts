@@ -9,8 +9,9 @@ const router = Router();
 // Endpoint Mahasiswa me
 router.get('/me/risk', authenticate, requireRoles('MAHASISWA'), StudentsController.getMeRisk);
 
-// Endpoint Advisees untuk Dosen Wali & Dosbing TA
+// Endpoint Advisees & Counseling untuk Dosen Wali & Dosbing TA
 router.get('/advisees', authenticate, requireRoles('DOSEN_WALI', 'DOSBING_TA'), StudentsController.getAdvisees);
+router.get('/counseling', authenticate, requireRoles('DOSEN_WALI', 'DOSBING_TA', 'KAPRODI', 'ADMIN'), StudentsController.getCounselingLogs);
 
 // Endpoint Mahasiswa berdasarkan ID (NIM) dengan validasi scoping RBAC (BRL-13)
 router.get('/:id/risk', authenticate, checkStudentScope, StudentsController.getStudentRisk);

@@ -45,7 +45,7 @@ const checkStudentScope = async (req, res, next) => {
             return;
         }
         const relasiRes = await (0, database_1.query)(`SELECT relasi_id FROM relasi_bimbingan 
-       WHERE nim = $1 AND nidn = $2 AND (tgl_selesai IS NULL OR tgl_selesai >= CURRENT_DATE)`, [targetNim, user.nidn]);
+       WHERE nim = $1 AND nidn = $2 AND is_aktif = TRUE`, [targetNim, user.nidn]);
         if (relasiRes.rows.length === 0) {
             (0, response_util_1.sendError)(res, 'Akses ditolak. Dosen hanya dapat mengakses mahasiswa perwalian atau bimbingan TA aktif (BRL-13)', 403, 'FORBIDDEN');
             return;

@@ -2,17 +2,14 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.StudentsService = void 0;
 const database_1 = require("../../config/database");
-const milestone_service_1 = require("../milestones/milestone.service");
-const academic_service_1 = require("../academic/academic.service");
-const finance_service_1 = require("../finance/finance.service");
 const action_plan_service_1 = require("../action-plans/action-plan.service");
 class StudentsService {
     /**
-     * Mengambil detail lengkap status risiko seorang mahasiswa.
+     * Mengambil detail lengkap status risiko mahasiswa untuk Dashboard Mahasiswa.
+     * Format output disesuaikan langsung dengan kebutuhan frontend.
      */
     static async getStudentRiskDetails(nim) {
-        // 1. Ambil data mahasiswa
-        const mhsRes = await (0, database_1.query)(`SELECT m.nim, m.nama, m.prodi_id, p.nama_prodi, m.angkatan, m.status_aktif, m.no_wa, m.email
+        const mhsRes = await (0, database_1.query)(`SELECT m.*, p.nama_prodi
        FROM mahasiswa m
        JOIN program_studi p ON m.prodi_id = p.prodi_id
        WHERE m.nim = $1`, [nim]);
@@ -21,53 +18,142 @@ class StudentsService {
             error.statusCode = 404;
             throw error;
         }
-        const mahasiswa = mhsRes.rows[0];
-        // 2. Ambil skor risiko terkini
-        const riskRes = await (0, database_1.query)(`SELECT risk_id, scan_id, skor_ta, skor_akademik, skor_nonakademik, skor_keuangan,
-              skor_total, status, override_red, data_tidak_lengkap, detail_pemicu, tgl_hitung
-       FROM risk_score
-       WHERE nim = $1
-       ORDER BY tgl_hitung DESC LIMIT 1`, [nim]);
-        const latestRisk = riskRes.rows[0] || null;
-        // 3. Ambil riwayat skor untuk grafik tren historis
-        const historyRes = await (0, database_1.query)(`SELECT rs.risk_id, rs.skor_total, rs.status, rs.tgl_hitung, sr.jenis as jenis_scan
-       FROM risk_score rs
-       JOIN scan_run sr ON rs.scan_id = sr.scan_id
-       WHERE rs.nim = $1
-       ORDER BY rs.tgl_hitung ASC LIMIT 10`, [nim]);
-        // 4. Ambil ringkasan milestone TA
-        const milestoneSummary = await milestone_service_1.MilestoneService.getStudentMilestones(nim);
-        // 5. Ambil ringkasan akademik & presensi
-        const academicSummary = await academic_service_1.AcademicService.getAcademicSummary(nim);
-        // 6. Ambil status keuangan (privasi BRL-14 tanpa nominal)
-        const financeSummary = await finance_service_1.FinanceService.getStudentFinanceStatus(nim);
-        // 7. Ambil daftar action plan
+        const m = mhsRes.rows[0];
+        // Ambil skor risiko terbaru
+        const riskRes = await (0, database_1.query)(`SELECT * FROM risk_score WHERE nim = $1 ORDER BY tgl_hitung DESC LIMIT 1`, [nim]);
+        const r = riskRes.rows[0] || {
+            skor_ta: 0,
+            skor_akademik: 0,
+            skor_sskm: 0,
+            skor_keuangan: 0,
+            skor_total: 0,
+            perubahan_skor: 0,
+            status: 'HIJAU',
+            tgl_hitung: new Date(),
+        };
+        // Ambil data Tugas Akhir & Milestones
+        const taRes = await (0, database_1.query)(`SELECT * FROM tugas_akhir WHERE nim = $1`, [nim]);
+        const ta = taRes.rows[0];
+        let milestones = [];
+        if (ta) {
+            const msRes = await (0, database_1.query)(`SELECT urutan as id, tahap, status, durasi, keterangan
+         FROM ta_milestone WHERE ta_id = $1 ORDER BY urutan ASC`, [ta.ta_id]);
+            milestones = msRes.rows;
+        }
         const actionPlans = await action_plan_service_1.ActionPlanService.getActionPlansByStudent(nim);
+        const skorTa = Math.round(parseFloat(r.skor_ta || 0));
+        const skorAkad = Math.round(parseFloat(r.skor_akademik || 0));
+        const skorSskm = Math.round(parseFloat(r.skor_sskm || 0));
+        const skorKeu = Math.round(parseFloat(r.skor_keuangan || 0));
+        const getLevel = (s) => (s >= 70 ? 'Risiko tinggi' : s >= 40 ? 'Perlu perhatian' : 'Aman');
+        const getColor = (s) => (s >= 70 ? '#DC2626' : s >= 40 ? '#F59E0B' : '#10B981');
+        const bimbinganVerif = ta?.bimbingan_terverifikasi ?? 0;
+        const bimbinganMin = ta?.bimbingan_minimal ?? 8;
+        const hariTanpaBimbingan = ta?.hari_tanpa_bimbingan ?? 0;
+        const pilar = [
+            {
+                id: 'ta',
+                nama: 'Progres Tugas Akhir',
+                bobot: '40%',
+                skor: skorTa,
+                level: getLevel(skorTa),
+                warna: getColor(skorTa),
+                detail: ta
+                    ? `${bimbinganVerif}/${bimbinganMin} bimbingan terverifikasi, ${hariTanpaBimbingan} hari sejak bimbingan terakhir`
+                    : 'Belum ada data Tugas Akhir',
+            },
+            {
+                id: 'akademik',
+                nama: 'Akademik',
+                bobot: '30%',
+                skor: skorAkad,
+                level: getLevel(skorAkad),
+                warna: getColor(skorAkad),
+                detail: `IPK ${m.ipk} | Presensi min. ${m.presensi_terendah}% | TOEFL ${m.skor_toefl ?? '-'}`,
+            },
+            {
+                id: 'sskm',
+                nama: 'SSKM',
+                bobot: '15%',
+                skor: skorSskm,
+                level: getLevel(skorSskm),
+                warna: getColor(skorSskm),
+                detail: `${m.poin_sskm} / 100 poin minimum SSKM prodi${m.poin_sskm < 100 ? ` (kurang ${100 - m.poin_sskm} poin)` : ' (Terpenuhi)'}`,
+            },
+            {
+                id: 'keuangan',
+                nama: 'Keuangan',
+                bobot: '15%',
+                skor: skorKeu,
+                level: getLevel(skorKeu),
+                warna: getColor(skorKeu),
+                detail: `Status UKT/SPP: ${m.status_ukt}`,
+            },
+        ];
+        const yudisiumChecklist = [
+            {
+                item: 'Bebas Nilai E pada Transkrip',
+                terpenuhi: m.jml_nilai_e === 0,
+                ket: m.jml_nilai_e === 0 ? '0 mata kuliah nilai E' : `${m.jml_nilai_e} mata kuliah nilai E (${m.ket_nilai_e})`,
+            },
+            {
+                item: 'Skor TOEFL Minimum Prodi (>= 450)',
+                terpenuhi: (m.skor_toefl || 0) >= 450,
+                ket: m.skor_toefl ? `Skor ${m.skor_toefl} ${m.skor_toefl >= 450 ? 'terverifikasi' : '(belum memenuhi)'}` : 'Belum ada skor TOEFL',
+            },
+            {
+                item: 'Minimal 8x Bimbingan Terverifikasi',
+                terpenuhi: bimbinganVerif >= bimbinganMin,
+                ket: bimbinganVerif >= bimbinganMin ? `${bimbinganVerif} sesi terpenuhi` : `Baru ${bimbinganVerif} dari ${bimbinganMin} sesi`,
+            },
+            {
+                item: 'Poin SSKM Minimum (>= 100 poin)',
+                terpenuhi: m.poin_sskm >= 100,
+                ket: m.poin_sskm >= 100 ? `${m.poin_sskm} poin terpenuhi` : `Baru ${m.poin_sskm} dari 100 poin`,
+            },
+            {
+                item: 'Bebas Pustaka Perpustakaan',
+                terpenuhi: Boolean(m.bebas_pustaka),
+                ket: m.bebas_pustaka ? 'Sudah bebas pustaka' : 'Menunggu pasca-sidang',
+            },
+        ];
         return {
-            mahasiswa,
-            latestRisk,
-            history: historyRes.rows,
-            milestone: milestoneSummary,
-            academic: academicSummary,
-            finance: financeSummary,
+            nim: m.nim,
+            nama: m.nama,
+            prodi: m.nama_prodi,
+            angkatan: m.angkatan,
+            semester: m.semester,
+            sisaMasaStudi: m.sisa_masa_studi,
+            skorTotal: Math.round(parseFloat(r.skor_total || 0)),
+            status: r.status,
+            perubahanSkor: Math.round(parseFloat(r.perubahan_skor || 0)),
+            terakhirDipindai: r.tgl_hitung
+                ? new Date(r.tgl_hitung).toLocaleString('id-ID', {
+                    day: '2-digit',
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                })
+                : 'Baru saja',
+            pilar,
+            milestones,
+            bimbinganTerverifikasi: bimbinganVerif,
+            bimbinganMinimal: bimbinganMin,
+            yudisiumChecklist,
             actionPlans,
         };
     }
     /**
-     * Mengambil daftar mahasiswa at-risk untuk Dosen Wali / Pembimbing TA (SD-4, Gambar 4.6).
+     * Mengambil daftar mahasiswa bimbingan untuk Dosen Wali / Dosbing TA.
      */
     static async getAdviseesAtRisk(nidn, filters) {
         const limit = filters.limit || 50;
         const offset = filters.offset || 0;
-        let whereSql = `
-      WHERE rb.nidn = $1 
-        AND (rb.tgl_selesai IS NULL OR rb.tgl_selesai >= CURRENT_DATE)
-        AND m.status_aktif = true
-    `;
+        let whereSql = `WHERE rb.nidn = $1 AND rb.is_aktif = true AND m.status_aktif = true`;
         const params = [nidn];
         if (filters.status) {
             params.push(filters.status);
-            whereSql += ` AND v.status = $${params.length}`;
+            whereSql += ` AND r.status = $${params.length}`;
         }
         if (filters.angkatan) {
             params.push(filters.angkatan);
@@ -75,23 +161,44 @@ class StudentsService {
         }
         params.push(limit, offset);
         const sql = `
-      SELECT m.nim, m.nama, m.angkatan, p.nama_prodi, rb.jenis as jenis_bimbingan,
-             v.risk_id, v.skor_total, v.status as status_risiko, v.override_red,
-             v.skor_ta, v.skor_akademik, v.skor_nonakademik, v.skor_keuangan,
-             v.detail_pemicu, v.tgl_hitung,
-             (SELECT COUNT(*) FROM counseling_log cl JOIN risk_score rs ON cl.risk_id = rs.risk_id WHERE rs.nim = m.nim) as jml_konseling
+      SELECT DISTINCT ON (m.nim)
+        m.nim,
+        m.nama,
+        m.angkatan,
+        m.presensi_terendah as presensi,
+        m.ket_nilai_e as "nilaiE",
+        m.status_ukt as "statusUkt",
+        m.poin_sskm as sskm,
+        COALESCE(ta.hari_tanpa_bimbingan, 0) as "hariTanpaBimbingan",
+        COALESCE(r.skor_total, 0) as skor,
+        COALESCE(r.status, 'HIJAU') as status,
+        COALESCE(r.pemicu_utama, 'Terpantau aman') as "pemicuUtama",
+        COALESCE((SELECT MAX(e.hari) FROM escalations e WHERE e.nim = m.nim AND e.ditindaklanjuti = false), 0) as "hariEskalasi"
       FROM relasi_bimbingan rb
       JOIN mahasiswa m ON rb.nim = m.nim
-      JOIN program_studi p ON m.prodi_id = p.prodi_id
-      LEFT JOIN vw_risk_terkini v ON m.nim = v.nim
+      LEFT JOIN tugas_akhir ta ON m.nim = ta.nim
+      LEFT JOIN LATERAL (
+        SELECT skor_total, status, pemicu_utama
+        FROM risk_score
+        WHERE nim = m.nim
+        ORDER BY tgl_hitung DESC
+        LIMIT 1
+      ) r ON true
       ${whereSql}
-      ORDER BY 
-        CASE WHEN v.status = 'MERAH' THEN 1 WHEN v.status = 'KUNING' THEN 2 ELSE 3 END,
-        v.skor_total DESC NULLS LAST
+      ORDER BY m.nim, r.skor_total DESC NULLS LAST
       LIMIT $${params.length - 1} OFFSET $${params.length}
     `;
         const res = await (0, database_1.query)(sql, params);
-        return res.rows;
+        return res.rows.map((row) => ({
+            ...row,
+            skor: Math.round(parseFloat(row.skor || 0)),
+            initials: row.nama
+                .split(' ')
+                .filter(Boolean)
+                .slice(0, 2)
+                .map((s) => s[0].toUpperCase())
+                .join(''),
+        }));
     }
 }
 exports.StudentsService = StudentsService;

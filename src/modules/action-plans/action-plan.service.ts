@@ -1,93 +1,124 @@
 import { query } from '../../config/database';
 import { recordAuditLog } from '../../utils/logger.util';
+import { RiskService } from '../risk/risk.service';
+
+type CompletionRule = 'bimbingan' | 'sskm' | 'toefl' | 'nilai-e' | 'bebas-pustaka';
+
+interface ActionPlanRecord {
+  id: number;
+  nim: string;
+  judul: string;
+  deskripsi: string;
+  tag: string;
+  tagType: string;
+  selesai: boolean;
+  bimbinganTerverifikasi: number | null;
+  bimbinganMinimal: number | null;
+  poinSskm: number | null;
+  skorToefl: number | null;
+  jumlahNilaiE: number | null;
+  bebasPustaka: boolean | null;
+}
+
+const getCompletionRule = (title: string): CompletionRule | null => {
+  const normalizedTitle = title.toLowerCase();
+  if (normalizedTitle.includes('sesi bimbingan') || normalizedTitle.includes('bimbingan terverifikasi')) {
+    return 'bimbingan';
+  }
+  if (normalizedTitle.includes('sskm')) return 'sskm';
+  if (normalizedTitle.includes('toefl')) return 'toefl';
+  if (normalizedTitle.includes('nilai e')) return 'nilai-e';
+  if (normalizedTitle.includes('bebas pustaka')) return 'bebas-pustaka';
+  return null;
+};
+
+const isRequirementSatisfied = (rule: CompletionRule, plan: ActionPlanRecord): boolean => {
+  switch (rule) {
+    case 'bimbingan':
+      return (plan.bimbinganTerverifikasi ?? 0) >= (plan.bimbinganMinimal ?? 8);
+    case 'sskm':
+      return (plan.poinSskm ?? 0) >= 100;
+    case 'toefl':
+      return (plan.skorToefl ?? 0) >= 450;
+    case 'nilai-e':
+      return plan.jumlahNilaiE === 0;
+    case 'bebas-pustaka':
+      return Boolean(plan.bebasPustaka);
+  }
+};
 
 export class ActionPlanService {
-  static async getActionPlanById(planId: number) {
-    const res = await query(
-      `SELECT ap.plan_id, ap.risk_id, ap.sumber, ap.deskripsi, ap.status, ap.tgl_target, ap.tgl_dibuat,
-              rs.nim, m.nama as nama_mahasiswa, rs.skor_total, rs.status as status_risiko
-       FROM action_plan ap
-       JOIN risk_score rs ON ap.risk_id = rs.risk_id
-       JOIN mahasiswa m ON rs.nim = m.nim
-       WHERE ap.plan_id = $1`,
-      [planId]
-    );
-
-    if (res.rows.length === 0) {
-      const error: any = new Error('Action plan tidak ditemukan');
-      error.statusCode = 404;
-      throw error;
-    }
-
-    return res.rows[0];
-  }
-
   static async getActionPlansByStudent(nim: string) {
-    const res = await query(
-      `SELECT ap.plan_id, ap.risk_id, ap.sumber, ap.deskripsi, ap.status, ap.tgl_target, ap.tgl_dibuat,
-              rs.status as status_risiko, rs.tgl_hitung
+    const res = await query<ActionPlanRecord>(
+      `SELECT ap.plan_id as id, ap.nim, ap.judul, ap.deskripsi, ap.tag,
+              ap.tag_type as "tagType", ap.selesai,
+              ta.bimbingan_terverifikasi as "bimbinganTerverifikasi",
+              ta.bimbingan_minimal as "bimbinganMinimal",
+              m.poin_sskm as "poinSskm",
+              m.skor_toefl as "skorToefl",
+              m.jml_nilai_e as "jumlahNilaiE",
+              m.bebas_pustaka as "bebasPustaka"
        FROM action_plan ap
-       JOIN risk_score rs ON ap.risk_id = rs.risk_id
-       WHERE rs.nim = $1
-       ORDER BY ap.tgl_dibuat DESC`,
+       JOIN mahasiswa m ON m.nim = ap.nim
+       LEFT JOIN tugas_akhir ta ON ta.nim = ap.nim
+       WHERE ap.nim = $1
+       ORDER BY ap.selesai ASC, ap.plan_id ASC`,
       [nim]
     );
-    return res.rows;
+    return res.rows.map((plan) => {
+      const rule = getCompletionRule(plan.judul);
+
+      return {
+        id: plan.id,
+        judul: plan.judul,
+        deskripsi: plan.deskripsi,
+        tag: plan.tag,
+        tagType: plan.tagType,
+        selesai: rule ? isRequirementSatisfied(rule, plan) : plan.selesai,
+        otomatis: rule !== null,
+      };
+    });
   }
 
-  static async updateActionPlanStatus(
-    planId: number,
-    newStatus: 'BELUM' | 'PROSES' | 'SELESAI',
-    userId?: number
-  ) {
-    const existing = await this.getActionPlanById(planId);
+  static async updateActionPlanStatus(planId: number, status: string, userId?: number) {
+    const existing = await query<{ judul: string }>(
+      `SELECT judul FROM action_plan WHERE plan_id = $1`,
+      [planId]
+    );
+    if (existing.rows.length === 0) {
+      throw Object.assign(new Error('Action plan tidak ditemukan'), { statusCode: 404 });
+    }
+    if (getCompletionRule(existing.rows[0].judul)) {
+      throw Object.assign(
+        new Error('Status action plan ini ditentukan otomatis dari data akademik'),
+        { statusCode: 409, code: 'ACTION_PLAN_AUTO_MANAGED' }
+      );
+    }
 
+    const selesai = status === 'SELESAI';
     const res = await query(
-      `UPDATE action_plan 
-       SET status = $1 
+      `UPDATE action_plan
+       SET selesai = $1,
+           tag = CASE WHEN $1 THEN 'Selesai' ELSE 'Segera' END,
+           tag_type = CASE WHEN $1 THEN 'success' ELSE 'warning' END
        WHERE plan_id = $2
-       RETURNING plan_id, risk_id, sumber, deskripsi, status, tgl_target, tgl_dibuat`,
-      [newStatus, planId]
+       RETURNING plan_id as id, nim, judul, deskripsi, tag, tag_type as "tagType", selesai`,
+      [selesai, planId]
     );
 
-    const updated = res.rows[0];
+    const updatedPlan = res.rows[0];
+
+    // Hitung ulang skor risiko agar card atas & pilar ikut ter-update
+    await RiskService.runScan('MANUAL', userId);
 
     await recordAuditLog({
       userId,
-      aksi: 'UPDATE_ACTION_PLAN_STATUS',
-      namaTabel: 'action_plan',
-      recordId: String(planId),
-      dataLama: { status: existing.status },
-      dataBaru: { status: newStatus },
+      kategori: 'Action Plan',
+      aktivitas: `Action plan #${planId} ditandai ${selesai ? 'Selesai' : 'Belum Selesai'}`,
+      status: 'Berhasil',
+      badgeType: 'success',
     });
 
-    return updated;
-  }
-
-  static async createActionPlan(
-    riskId: number,
-    sumber: 'AI_ADVISOR' | 'DOSEN',
-    deskripsi: string,
-    tglTarget?: string,
-    userId?: number
-  ) {
-    const res = await query(
-      `INSERT INTO action_plan (risk_id, sumber, deskripsi, status, tgl_target, tgl_dibuat)
-       VALUES ($1, $2, $3, 'BELUM', $4, NOW())
-       RETURNING plan_id, risk_id, sumber, deskripsi, status, tgl_target, tgl_dibuat`,
-      [riskId, sumber, deskripsi, tglTarget || null]
-    );
-
-    const created = res.rows[0];
-
-    await recordAuditLog({
-      userId,
-      aksi: 'CREATE_ACTION_PLAN',
-      namaTabel: 'action_plan',
-      recordId: String(created.plan_id),
-      dataBaru: created,
-    });
-
-    return created;
+    return updatedPlan;
   }
 }

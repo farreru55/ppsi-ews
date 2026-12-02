@@ -8,6 +8,7 @@ const response_util_1 = require("../../utils/response.util");
 const zod_1 = require("zod");
 const counselingSchema = zod_1.z.object({
     tglKonseling: zod_1.z.string().min(1, 'Tanggal konseling wajib diisi'),
+    target: zod_1.z.string().optional(),
     catatan: zod_1.z.string().min(1, 'Catatan kendala wajib diisi'),
     tindakLanjut: zod_1.z.string().min(1, 'Rekomendasi tindak lanjut wajib diisi'),
 });
@@ -76,26 +77,23 @@ class StudentsController {
     static async createCounseling(req, res, next) {
         try {
             const nim = req.params.id;
-            const { tglKonseling, catatan, tindakLanjut } = counselingSchema.parse(req.body);
+            const { tglKonseling, target, catatan, tindakLanjut } = counselingSchema.parse(req.body);
             if (!req.user || !req.user.nidn) {
                 (0, response_util_1.sendError)(res, 'Pencatatan konseling hanya dapat dilakukan oleh dosen dengan NIDN valid', 403, 'FORBIDDEN');
                 return;
             }
-            // Ambil risk_id terkini mahasiswa
-            const studentData = await students_service_1.StudentsService.getStudentRiskDetails(nim);
-            if (!studentData.latestRisk) {
-                (0, response_util_1.sendError)(res, 'Mahasiswa belum memiliki catatan kalkulasi risiko terkini', 400, 'NO_RISK_RECORD');
-                return;
-            }
-            const created = await counseling_service_1.CounselingService.createCounseling({
-                riskId: Number(studentData.latestRisk.risk_id),
-                nidn: req.user.nidn,
-                tglKonseling,
-                catatan,
-                tindakLanjut,
-                userId: req.user.userId,
-            });
-            (0, response_util_1.sendSuccess)(res, created, 'Hasil konseling berhasil dicatat (append-only)', 201);
+            const created = await counseling_service_1.CounselingService.createCounseling(nim, req.user.nidn, { tglKonseling, target, catatan, tindakLanjut }, req.user.userId);
+            (0, response_util_1.sendSuccess)(res, created, 'Hasil konseling berhasil dicatat', 201);
+        }
+        catch (error) {
+            next(error);
+        }
+    }
+    static async getCounselingLogs(req, res, next) {
+        try {
+            const nim = req.query.nim;
+            const logs = await counseling_service_1.CounselingService.getCounselingLogs(nim);
+            (0, response_util_1.sendSuccess)(res, logs, 'Daftar riwayat konseling berhasil diambil');
         }
         catch (error) {
             next(error);

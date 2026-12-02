@@ -59,7 +59,7 @@ async function refreshAccessToken() {
     });
     if (!res.ok) return false;
     const json = await res.json();
-    const newAccess = json?.data?.access_token;
+    const newAccess = json?.data?.accessToken || json?.data?.access_token;
     if (newAccess) {
       localStorage.setItem(TOKEN_KEY, newAccess);
       return true;
@@ -76,12 +76,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ username, password }),
     }, false);
-    setTokens(data.access_token, data.refresh_token);
+    setTokens(data.accessToken || data.access_token, data.refreshToken || data.refresh_token);
     return data;
   },
   me: () => request('/auth/me'),
   getMyRisk: () => request('/students/me/risk'),
   getAdvisees: (params = '') => request(`/advisees${params}`),
+  getCounselingLogs: () => request('/students/counseling'),
   getStudentRisk: (nim) => request(`/students/${encodeURIComponent(nim)}/risk`),
   getStudentMilestones: (nim) => request(`/students/${encodeURIComponent(nim)}/milestones`),
   createCounseling: (nim, payload) =>

@@ -3,14 +3,13 @@ import { RiskService } from '../modules/risk/risk.service';
 import { logger } from '../utils/logger.util';
 
 export const initScanJob = () => {
-  // Jadwal otomatis: setiap hari Minggu pukul 01:00 dini hari (BRL-01)
-  cron.schedule('0 1 * * 0', async () => {
-    logger.info('[CRON] Menjalankan pemindaian terjadwal EWS...');
+  // Pemindaian otomatis setiap hari pukul 02:00 WIB
+  cron.schedule('0 2 * * *', async () => {
     try {
-      const res = await RiskService.runBatchScan('ULANG');
-      logger.info(`[CRON] Pemindaian selesai. Terpindai: ${res.jmlMahasiswa} mahasiswa.`);
-    } catch (err: any) {
-      logger.error('[CRON] Gagal menjalankan pemindaian terjadwal:', err.message);
+      logger.info('Menjalankan background job pemindaian risiko...');
+      await RiskService.runScan('TENGAH');
+    } catch (error) {
+      logger.error('Gagal menjalankan background job pemindaian:', error);
     }
   });
 };

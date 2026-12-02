@@ -5,6 +5,6 @@ import { requireRoles } from '../../middlewares/role.middleware';
 
 const router = Router();
 
-router.get('/', authenticate, requireRoles('ADMIN'), AuditController.getLogs);
+router.get('/', authenticate, requireRoles('ADMIN'), AuditController.getAuditLogs);
 
 export default router;

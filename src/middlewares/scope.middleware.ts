@@ -61,7 +61,7 @@ export const checkStudentScope = async (
 
     const relasiRes = await query(
       `SELECT relasi_id FROM relasi_bimbingan 
-       WHERE nim = $1 AND nidn = $2 AND (tgl_selesai IS NULL OR tgl_selesai >= CURRENT_DATE)`,
+       WHERE nim = $1 AND nidn = $2 AND is_aktif = TRUE`,
       [targetNim, user.nidn]
     );
 

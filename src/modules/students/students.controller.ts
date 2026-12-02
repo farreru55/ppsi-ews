@@ -7,6 +7,7 @@ import { z } from 'zod';
 
 const counselingSchema = z.object({
   tglKonseling: z.string().min(1, 'Tanggal konseling wajib diisi'),
+  target: z.string().optional(),
   catatan: z.string().min(1, 'Catatan kendala wajib diisi'),
   tindakLanjut: z.string().min(1, 'Rekomendasi tindak lanjut wajib diisi'),
 });
@@ -79,30 +80,31 @@ export class StudentsController {
   static async createCounseling(req: Request, res: Response, next: NextFunction) {
     try {
       const nim = req.params.id;
-      const { tglKonseling, catatan, tindakLanjut } = counselingSchema.parse(req.body);
+      const { tglKonseling, target, catatan, tindakLanjut } = counselingSchema.parse(req.body);
 
       if (!req.user || !req.user.nidn) {
         sendError(res, 'Pencatatan konseling hanya dapat dilakukan oleh dosen dengan NIDN valid', 403, 'FORBIDDEN');
         return;
       }
 
-      // Ambil risk_id terkini mahasiswa
-      const studentData = await StudentsService.getStudentRiskDetails(nim);
-      if (!studentData.latestRisk) {
-        sendError(res, 'Mahasiswa belum memiliki catatan kalkulasi risiko terkini', 400, 'NO_RISK_RECORD');
-        return;
-      }
+      const created = await CounselingService.createCounseling(
+        nim,
+        req.user.nidn,
+        { tglKonseling, target, catatan, tindakLanjut },
+        req.user.userId
+      );
 
-      const created = await CounselingService.createCounseling({
-        riskId: Number(studentData.latestRisk.risk_id),
-        nidn: req.user.nidn,
-        tglKonseling,
-        catatan,
-        tindakLanjut,
-        userId: req.user.userId,
-      });
+      sendSuccess(res, created, 'Hasil konseling berhasil dicatat', 201);
+    } catch (error) {
+      next(error);
+    }
+  }
 
-      sendSuccess(res, created, 'Hasil konseling berhasil dicatat (append-only)', 201);
+  static async getCounselingLogs(req: Request, res: Response, next: NextFunction) {
+    try {
+      const nim = req.query.nim as string | undefined;
+      const logs = await CounselingService.getCounselingLogs(nim);
+      sendSuccess(res, logs, 'Daftar riwayat konseling berhasil diambil');
     } catch (error) {
       next(error);
     }

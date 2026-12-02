@@ -1,60 +1,61 @@
 import { query } from '../../config/database';
 import { recordAuditLog } from '../../utils/logger.util';
 
-export interface CreateCounselingDto {
-  riskId: number;
-  nidn: string;
-  tglKonseling: string;
-  catatan: string;
-  tindakLanjut: string;
-  userId?: number;
-}
-
 export class CounselingService {
-  /**
-   * Mencatat hasil konseling dosen (append-only, BRL-16).
-   */
-  static async createCounseling(dto: CreateCounselingDto) {
+  static async createCounseling(
+    nim: string,
+    nidn: string,
+    data: { tglKonseling: string; target?: string; catatan: string; tindakLanjut: string },
+    userId?: number
+  ) {
     const res = await query(
-      `INSERT INTO counseling_log (risk_id, nidn, tgl_konseling, catatan, tindak_lanjut)
-       VALUES ($1, $2, $3, $4, $5)
-       RETURNING konseling_id, risk_id, nidn, tgl_konseling, catatan, tindak_lanjut`,
-      [dto.riskId, dto.nidn, dto.tglKonseling, dto.catatan, dto.tindakLanjut]
+      `INSERT INTO counseling_log (nim, nidn, tanggal, target, kendala, rekomendasi)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING konseling_id, nim, nidn, tanggal, target, kendala, rekomendasi, created_at`,
+      [nim, nidn, data.tglKonseling, data.target || null, data.catatan, data.tindakLanjut]
     );
 
-    const created = res.rows[0];
-
-    // Otomatis tandai eskalasi yang belum direspons menjadi DIRESPONS
-    await query(
-      `UPDATE escalation_log 
-       SET status_respons = 'DIRESPONS', waktu_respons = NOW()
-       WHERE risk_id = $1 AND status_respons = 'BELUM'`,
-      [dto.riskId]
-    );
+    const mhsRes = await query(`SELECT nama FROM mahasiswa WHERE nim = $1`, [nim]);
+    const nama = mhsRes.rows[0]?.nama || nim;
 
     await recordAuditLog({
-      userId: dto.userId,
-      aksi: 'CREATE_COUNSELING_LOG',
-      namaTabel: 'counseling_log',
-      recordId: String(created.konseling_id),
-      dataBaru: created,
+      userId,
+      kategori: 'Konseling',
+      aktivitas: `Dosen mencatat sesi konseling untuk ${nama} (${nim})`,
+      status: 'Tercatat',
+      badgeType: 'success',
     });
 
-    return created;
+    const row = res.rows[0];
+    return {
+      id: `CNS-${row.konseling_id}`,
+      nim: row.nim,
+      nama,
+      tanggal: row.tanggal ? new Date(row.tanggal).toISOString().slice(0, 10) : data.tglKonseling,
+      target: row.target ? new Date(row.target).toISOString().slice(0, 10) : data.target || '-',
+      kendala: row.kendala,
+      rekomendasi: row.rekomendasi,
+    };
   }
 
-  static async getCounselingByStudent(nim: string) {
-    const res = await query(
-      `SELECT c.konseling_id, c.risk_id, c.tgl_konseling, c.catatan, c.tindak_lanjut,
-              d.nidn, d.nama as nama_dosen,
-              rs.skor_total, rs.status as status_risiko
-       FROM counseling_log c
-       JOIN dosen d ON c.nidn = d.nidn
-       JOIN risk_score rs ON c.risk_id = rs.risk_id
-       WHERE rs.nim = $1
-       ORDER BY c.konseling_id DESC`,
-      [nim]
-    );
-    return res.rows;
+  static async getCounselingLogs(nim?: string) {
+    const sql = nim
+      ? `SELECT c.konseling_id, c.nim, m.nama, c.tanggal, c.target, c.kendala, c.rekomendasi
+         FROM counseling_log c JOIN mahasiswa m ON c.nim = m.nim
+         WHERE c.nim = $1 ORDER BY c.created_at DESC`
+      : `SELECT c.konseling_id, c.nim, m.nama, c.tanggal, c.target, c.kendala, c.rekomendasi
+         FROM counseling_log c JOIN mahasiswa m ON c.nim = m.nim
+         ORDER BY c.created_at DESC LIMIT 50`;
+
+    const res = await query(sql, nim ? [nim] : []);
+    return res.rows.map((r: any) => ({
+      id: `CNS-${r.konseling_id}`,
+      nim: r.nim,
+      nama: r.nama,
+      tanggal: r.tanggal ? new Date(r.tanggal).toISOString().slice(0, 10) : '-',
+      target: r.target ? new Date(r.target).toISOString().slice(0, 10) : '-',
+      kendala: r.kendala,
+      rekomendasi: r.rekomendasi,
+    }));
   }
 }
