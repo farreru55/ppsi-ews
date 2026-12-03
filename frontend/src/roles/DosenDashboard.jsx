@@ -43,7 +43,7 @@ export default function DosenDashboard({
                     {filteredAdvisees.length} MAHASISWA DITAMPILKAN
                   </p>
                   <p className="text-sm font-bold text-slate-800">
-                    {17 + counselingLogs.length} counseling_log
+                    {counselingLogs.length} counseling_log
                   </p>
                 </div>
               </div>
@@ -185,24 +185,30 @@ export default function DosenDashboard({
                 </div>
 
                 <div className="space-y-3">
-                  {counselingLogs.map((log) => (
-                    <div key={log.id} className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/70">
-                      <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                        <p className="text-sm font-bold text-slate-900">
-                          {log.nama} <span className="text-xs font-normal text-slate-500">({log.nim})</span>
+                  {counselingLogs.length === 0 ? (
+                    <p className="py-6 text-center text-sm text-slate-400">
+                      Belum ada riwayat konseling dari akun ini.
+                    </p>
+                  ) : (
+                    counselingLogs.map((log) => (
+                      <div key={log.id} className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/70">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                          <p className="text-sm font-bold text-slate-900">
+                            {log.nama} <span className="text-xs font-normal text-slate-500">({log.nim})</span>
+                          </p>
+                          <span className="text-xs font-medium text-slate-500">
+                            Pertemuan: {log.tanggal} • Target Evaluasi: {log.target}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-600">
+                          <span className="font-semibold">Kendala:</span> {log.kendala}
                         </p>
-                        <span className="text-xs font-medium text-slate-500">
-                          Pertemuan: {log.tanggal} • Target Evaluasi: {log.target}
-                        </span>
+                        <p className="text-xs text-slate-700 mt-1">
+                          <span className="font-semibold text-[#C8102E]">Rekomendasi:</span> {log.rekomendasi}
+                        </p>
                       </div>
-                      <p className="text-xs text-slate-600">
-                        <span className="font-semibold">Kendala:</span> {log.kendala}
-                      </p>
-                      <p className="text-xs text-slate-700 mt-1">
-                        <span className="font-semibold text-[#C8102E]">Rekomendasi:</span> {log.rekomendasi}
-                      </p>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
               </section>
     </>

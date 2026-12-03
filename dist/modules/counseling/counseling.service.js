@@ -28,18 +28,28 @@ class CounselingService {
             rekomendasi: row.rekomendasi,
         };
     }
-    static async getCounselingLogs(nim) {
-        const sql = nim
-            ? `SELECT c.konseling_id, c.nim, m.nama, c.tanggal, c.target, c.kendala, c.rekomendasi
-         FROM counseling_log c JOIN mahasiswa m ON c.nim = m.nim
-         WHERE c.nim = $1 ORDER BY c.created_at DESC`
-            : `SELECT c.konseling_id, c.nim, m.nama, c.tanggal, c.target, c.kendala, c.rekomendasi
-         FROM counseling_log c JOIN mahasiswa m ON c.nim = m.nim
-         ORDER BY c.created_at DESC LIMIT 50`;
-        const res = await (0, database_1.query)(sql, nim ? [nim] : []);
+    static async getCounselingLogs(nim, nidn) {
+        const filters = [];
+        const params = [];
+        if (nim) {
+            params.push(nim);
+            filters.push(`c.nim = $${params.length}`);
+        }
+        if (nidn) {
+            params.push(nidn);
+            filters.push(`c.nidn = $${params.length}`);
+        }
+        const where = filters.length > 0 ? `WHERE ${filters.join(' AND ')}` : '';
+        const limit = nim ? '' : 'LIMIT 50';
+        const res = await (0, database_1.query)(`SELECT c.konseling_id, c.nim, c.nidn, m.nama, c.tanggal, c.target, c.kendala, c.rekomendasi
+       FROM counseling_log c JOIN mahasiswa m ON c.nim = m.nim
+       ${where}
+       ORDER BY c.created_at DESC
+       ${limit}`, params);
         return res.rows.map((r) => ({
             id: `CNS-${r.konseling_id}`,
             nim: r.nim,
+            nidn: r.nidn,
             nama: r.nama,
             tanggal: r.tanggal ? new Date(r.tanggal).toISOString().slice(0, 10) : '-',
             target: r.target ? new Date(r.target).toISOString().slice(0, 10) : '-',

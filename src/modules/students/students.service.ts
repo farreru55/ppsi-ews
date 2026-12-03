@@ -85,7 +85,7 @@ export class StudentsService {
         skor: skorAkad,
         level: getLevel(skorAkad),
         warna: getColor(skorAkad),
-        detail: `IPK ${m.ipk} | Presensi min. ${m.presensi_terendah}% | TOEFL ${m.skor_toefl ?? '-'}`,
+        detail: `IPK ${m.ipk} | Presensi ${m.presensi_terendah}% / 75% minimal | TOEFL ${m.skor_toefl ?? '-'}`,
       },
       {
         id: 'sskm',

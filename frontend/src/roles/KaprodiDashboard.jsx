@@ -13,12 +13,37 @@ import {
 export default function KaprodiDashboard({
   statusDistribution,
   ktwTrend,
+  ktwSummary,
+  escalationMThreshold,
+  analyticsUpdatedAt,
   taBottlenecks,
   escalations,
   setEscalationModalItem,
   setEscalationNote,
   showToastMessage,
 }) {
+  const activeStudentCount = Number(ktwSummary?.total || 0);
+  const ktwRate = Number(ktwSummary?.rasioKtw || 0);
+  const formattedKtwRate = ktwRate.toLocaleString('id-ID', { maximumFractionDigits: 1 });
+  const previousTrend = ktwTrend.length > 1 ? ktwTrend[ktwTrend.length - 2] : null;
+  const latestTrend = ktwTrend.length > 0 ? ktwTrend[ktwTrend.length - 1] : null;
+  const trendChange = previousTrend && latestTrend
+    ? Number(latestTrend.ktw) - Number(previousTrend.ktw)
+    : null;
+  const trendLabel = trendChange === null
+    ? 'Data belum cukup'
+    : Math.abs(trendChange) < 0.05
+      ? 'Stabil'
+      : trendChange > 0
+        ? 'Tren naik'
+        : 'Tren turun';
+  const updatedAtLabel = analyticsUpdatedAt
+    ? `Diperbarui ${new Date(analyticsUpdatedAt).toLocaleString('id-ID')}`
+    : 'Data belum tersedia';
+  const escalationThresholdLabel = escalationMThreshold == null
+    ? 'Kasus Red Alert melewati ambang eskalasi'
+    : `Kasus Red Alert melewati M = ${escalationMThreshold} hari`;
+
   return (
     <>
               <div id="sec-health" className="flex flex-wrap items-end justify-between gap-4 scroll-mt-24">
@@ -45,7 +70,7 @@ export default function KaprodiDashboard({
                   </button>
                   <span className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-600 bg-white border border-slate-200/80 rounded-xl">
                     <Clock className="w-3.5 h-3.5 text-slate-400" />
-                    Diperbarui hari ini
+                    {updatedAtLabel}
                   </span>
                 </div>
               </div>
@@ -64,8 +89,8 @@ export default function KaprodiDashboard({
                       <PieChart>
                         <Pie
                           data={[
-                            { name: 'KTW', value: 78.4 },
-                            { name: 'Sisa', value: 21.6 }
+                            { name: 'Status hijau', value: ktwRate },
+                            { name: 'Lainnya', value: Math.max(0, 100 - ktwRate) }
                           ]}
                           cx="50%"
                           cy="50%"
@@ -82,14 +107,22 @@ export default function KaprodiDashboard({
                       </PieChart>
                     </ResponsiveContainer>
                     <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                      <span className="text-2xl font-extrabold text-slate-900">78,4%</span>
-                      <span className="text-[11px] text-slate-400">KTW Prodi</span>
-                      <span className="text-[11px] font-semibold text-[#C8102E]">Target 80%</span>
+                      <span className="text-2xl font-extrabold text-slate-900">{formattedKtwRate}%</span>
+                      <span className="text-[11px] text-slate-400">Status hijau</span>
                     </div>
                   </div>
 
                   <p className="text-xs text-center text-slate-500">
-                    <span className="font-bold text-emerald-600">+4,2%</span> dibanding tahun lalu
+                    {trendChange === null ? (
+                      <span>Belum ada data semester pembanding</span>
+                    ) : (
+                      <>
+                        <span className={`font-bold ${trendChange >= 0 ? 'text-emerald-600' : 'text-[#C8102E]'}`}>
+                          {trendChange > 0 ? '+' : ''}{trendChange.toLocaleString('id-ID', { maximumFractionDigits: 1 })} poin
+                        </span>{' '}
+                        dibanding semester sebelumnya
+                      </>
+                    )}
                   </p>
                 </div>
 
@@ -97,7 +130,9 @@ export default function KaprodiDashboard({
                 <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs flex flex-col justify-between">
                   <div>
                     <p className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">SEBARAN STATUS</p>
-                    <h3 className="text-base font-bold text-slate-900">1.248 mahasiswa aktif</h3>
+                    <h3 className="text-base font-bold text-slate-900">
+                      {activeStudentCount.toLocaleString('id-ID')} mahasiswa aktif
+                    </h3>
                   </div>
 
                   <div className="my-4 flex items-center justify-between gap-4">
@@ -150,9 +185,21 @@ export default function KaprodiDashboard({
                       <p className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">TREN SEMESTER</p>
                       <h3 className="text-base font-bold text-slate-900">Performa KTW</h3>
                     </div>
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                      Tren naik
+                    <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold ${
+                      trendChange === null
+                        ? 'bg-slate-100 text-slate-600'
+                        : trendChange < 0
+                          ? 'bg-rose-50 text-[#C8102E]'
+                          : 'bg-emerald-50 text-emerald-700'
+                    }`}>
+                      <span className={`w-1.5 h-1.5 rounded-full ${
+                        trendChange === null
+                          ? 'bg-slate-400'
+                          : trendChange < 0
+                            ? 'bg-[#C8102E]'
+                            : 'bg-emerald-500'
+                      }`} />
+                      {trendLabel}
                     </span>
                   </div>
 
@@ -167,7 +214,7 @@ export default function KaprodiDashboard({
                         </defs>
                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
                         <XAxis dataKey="semester" tick={{ fontSize: 10, fill: '#94A3B8' }} axisLine={false} tickLine={false} />
-                        <YAxis domain={[60, 85]} tick={{ fontSize: 10, fill: '#94A3B8' }} axisLine={false} tickLine={false} />
+                        <YAxis domain={[0, 100]} tick={{ fontSize: 10, fill: '#94A3B8' }} axisLine={false} tickLine={false} />
                         <Tooltip formatter={(v) => [`${v}%`, 'Rasio KTW']} />
                         <Area
                           type="monotone"
@@ -226,7 +273,7 @@ export default function KaprodiDashboard({
                 </div>
               </section>
 
-              {/* Escalation Queue (M = 14 hari BRL-11) */}
+              {/* Escalation Queue */}
               <section id="sec-eskalasi" className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-7 shadow-xs scroll-mt-24">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
                   <div>
@@ -234,7 +281,7 @@ export default function KaprodiDashboard({
                       ESCALATION QUEUE
                     </p>
                     <h3 className="text-lg font-bold text-slate-900">
-                      Kasus Red Alert melewati M = 14 hari
+                      {escalationThresholdLabel}
                     </h3>
                   </div>
 

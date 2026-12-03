@@ -91,8 +91,21 @@ class StudentsController {
     }
     static async getCounselingLogs(req, res, next) {
         try {
+            const user = req.user;
+            if (!user) {
+                (0, response_util_1.sendError)(res, 'Autentikasi diperlukan', 401, 'UNAUTHORIZED');
+                return;
+            }
             const nim = req.query.nim;
-            const logs = await counseling_service_1.CounselingService.getCounselingLogs(nim);
+            let nidn;
+            if (user.roles.includes('DOSEN_WALI') || user.roles.includes('DOSBING_TA')) {
+                if (!user.nidn) {
+                    (0, response_util_1.sendError)(res, 'Akun dosen tidak terhubung dengan NIDN yang valid', 403, 'FORBIDDEN');
+                    return;
+                }
+                nidn = user.nidn;
+            }
+            const logs = await counseling_service_1.CounselingService.getCounselingLogs(nim, nidn);
             (0, response_util_1.sendSuccess)(res, logs, 'Daftar riwayat konseling berhasil diambil');
         }
         catch (error) {

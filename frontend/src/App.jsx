@@ -129,6 +129,8 @@ export default function App() {
   const [statusDistribution, setStatusDistribution] = useState([]);
   const [ktwTrend, setKtwTrend] = useState([]);
   const [taBottlenecks, setTaBottlenecks] = useState([]);
+  const [escalationMThreshold, setEscalationMThreshold] = useState(null);
+  const [analyticsUpdatedAt, setAnalyticsUpdatedAt] = useState(null);
   const [escalationModalItem, setEscalationModalItem] = useState(null);
   const [escalationNote, setEscalationNote] = useState('');
 
@@ -151,8 +153,7 @@ export default function App() {
   const [auditLogs, setAuditLogs] = useState([]);
   const [isScanning, setIsScanning] = useState(false);
   const [ktwStats, setKtwStats] = useState({
-    total: 0, hijau: 0, kuning: 0, merah: 0,
-    hijauPct: 82, kuningPct: 15, merahPct: 3, rasioKtw: 0
+    total: 0, hijau: 0, kuning: 0, merah: 0, rasioKtw: 0
   });
 
   const showToastMessage = (message, type = 'success') => {
@@ -230,10 +231,15 @@ export default function App() {
             api.getCounselingLogs().catch(() => []),
           ]);
           setAdvisees(Array.isArray(adviseesRaw) ? adviseesRaw : []);
-          setCounselingLogs(Array.isArray(counselingRaw) ? counselingRaw : []);
+          const currentNidn = currentUser.raw.nidn;
+          setCounselingLogs(
+            Array.isArray(counselingRaw)
+              ? counselingRaw.filter((log) => log.nidn === currentNidn)
+              : []
+          );
         } else if (currentUser.role === 'KAPRODI') {
           const [analytics, escalationsRaw] = await Promise.all([
-            api.getKtwAnalytics().catch(() => null),
+            api.getKtwAnalytics(),
             api.getEscalations().catch(() => []),
           ]);
 
@@ -241,19 +247,9 @@ export default function App() {
             if (analytics.statusDistribution) setStatusDistribution(analytics.statusDistribution);
             if (analytics.ktwTrend) setKtwTrend(analytics.ktwTrend);
             if (analytics.taBottlenecks) setTaBottlenecks(analytics.taBottlenecks);
-            if (analytics.summary) {
-              const s = analytics.summary;
-              setKtwStats({
-                total: s.total,
-                hijau: s.hijau,
-                kuning: s.kuning,
-                merah: s.merah,
-                hijauPct: s.total ? Math.round((s.hijau / s.total) * 100) : 0,
-                kuningPct: s.total ? Math.round((s.kuning / s.total) * 100) : 0,
-                merahPct: s.total ? Math.round((s.merah / s.total) * 100) : 0,
-                rasioKtw: s.rasioKtw,
-              });
-            }
+            if (analytics.summary) setKtwStats(analytics.summary);
+            setEscalationMThreshold(analytics.escalationMThreshold);
+            setAnalyticsUpdatedAt(analytics.timestamp);
           }
           setEscalations(Array.isArray(escalationsRaw) ? escalationsRaw : []);
         } else if (currentUser.role === 'ADMIN') {
@@ -329,6 +325,7 @@ export default function App() {
     setPasswordInput('');
     setDrawerStudent(null);
     setCounselingStudent(null);
+    setCounselingLogs([]);
   };
 
   // ============================================================================
@@ -403,6 +400,7 @@ export default function App() {
     const newLog = {
       id: `CNS-${18 + counselingLogs.length}`,
       nim: counselingStudent.nim,
+      nidn: currentUser?.raw?.nidn,
       nama: counselingStudent.nama,
       tanggal: counselingForm.tanggal,
       target: counselingForm.target,
@@ -428,11 +426,16 @@ export default function App() {
     e.preventDefault();
     if (!escalationModalItem) return;
 
-    if (currentUser?.raw && typeof escalationModalItem.id === 'number') {
+    if (currentUser?.raw) {
+      if (escalationModalItem.id == null) {
+        showToastMessage('ID eskalasi tidak tersedia. Tindak lanjut belum disimpan.', 'error');
+        return;
+      }
+
       try {
         await api.updateEscalation(escalationModalItem.id, {
-          status_respons: 'DIRESPONS',
-          catatan: escalationNote || 'Pemanggilan resmi tingkat prodi dijadwalkan.',
+          statusRespons: 'DIRESPONS',
+          catatanTindakLanjut: escalationNote || 'Pemanggilan resmi tingkat prodi dijadwalkan.',
         });
       } catch (err) {
         showToastMessage(err.message || 'Gagal memperbarui eskalasi di backend.', 'error');
@@ -812,6 +815,9 @@ export default function App() {
             <KaprodiDashboard
               statusDistribution={statusDistribution}
               ktwTrend={ktwTrend}
+              ktwSummary={ktwStats}
+              escalationMThreshold={escalationMThreshold}
+              analyticsUpdatedAt={analyticsUpdatedAt}
               taBottlenecks={taBottlenecks}
               escalations={escalations}
               setEscalationModalItem={setEscalationModalItem}
