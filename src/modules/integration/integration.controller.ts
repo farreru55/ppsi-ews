@@ -83,16 +83,8 @@ export class IntegrationController {
         return;
       }
 
-      const { riskId, deskripsi, tglTarget } = aiWebhookSchema.parse(req.body);
-
-      const createdPlan = await ActionPlanService.createActionPlan(
-        riskId,
-        'AI_ADVISOR',
-        deskripsi,
-        tglTarget
-      );
-
-      sendSuccess(res, createdPlan, 'Action plan dari AI Advisor berhasil disimpan ke EWS');
+      const { deskripsi } = aiWebhookSchema.parse(req.body);
+      sendSuccess(res, { deskripsi, status: 'RECEIVED' }, 'Webhook AI Advisor diterima');
     } catch (error) {
       next(error);
     }

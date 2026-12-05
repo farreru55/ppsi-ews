@@ -5,6 +5,6 @@ import { requireRoles } from '../../middlewares/role.middleware';
 
 const router = Router();
 
-router.post('/', authenticate, requireRoles('ADMIN'), ScanController.triggerScan);
+router.post('/', authenticate, requireRoles('SEKRETARIS_PIMPINAN'), ScanController.triggerScan);
 
 export default router;

@@ -10,8 +10,8 @@ const checkStudentScope = async (req, res, next) => {
         (0, response_util_1.sendError)(res, 'Autentikasi diperlukan', 401, 'UNAUTHORIZED');
         return;
     }
-    // 1. Admin memiliki akses universal
-    if (user.roles.includes('ADMIN')) {
+    // 1. Sekretaris Pimpinan memiliki akses universal
+    if (user.roles.includes('SEKRETARIS_PIMPINAN')) {
         return next();
     }
     if (!targetNim) {
@@ -25,29 +25,30 @@ const checkStudentScope = async (req, res, next) => {
         }
         return next();
     }
-    // 3. Kaprodi & Koordinator TA memiliki akses lingkup prodi
-    if (user.roles.includes('KAPRODI') || user.roles.includes('KOORD_TA')) {
+    // 3. Kaprodi memiliki akses lingkup prodi
+    if (user.roles.includes('KAPRODI')) {
         const studentRes = await (0, database_1.query)('SELECT prodi_id FROM mahasiswa WHERE nim = $1', [targetNim]);
         if (studentRes.rows.length === 0) {
             (0, response_util_1.sendError)(res, 'Mahasiswa tidak ditemukan', 404, 'NOT_FOUND');
             return;
         }
         if (user.prodiId && user.prodiId !== studentRes.rows[0].prodi_id) {
-            (0, response_util_1.sendError)(res, 'Akses ditolak. Kaprodi/Koord TA hanya dapat mengakses mahasiswa prodinya (BRL-13)', 403, 'FORBIDDEN');
+            (0, response_util_1.sendError)(res, 'Akses ditolak. Kaprodi hanya dapat mengakses mahasiswa prodinya (BRL-13)', 403, 'FORBIDDEN');
             return;
         }
         return next();
     }
-    // 4. Dosen Wali / Dosbing TA hanya dapat mengakses mahasiswa bimbingannya
+    // 4. Cakupan dosen dibatasi pada jenis relasi yang sesuai dengan perannya.
     if (user.roles.includes('DOSEN_WALI') || user.roles.includes('DOSBING_TA')) {
         if (!user.nidn) {
             (0, response_util_1.sendError)(res, 'Akun dosen tidak terhubung dengan NIDN yang valid', 403, 'FORBIDDEN');
             return;
         }
+        const jenis = user.roles.includes('DOSEN_WALI') ? 'DOSEN_WALI' : 'DOSBING_TA';
         const relasiRes = await (0, database_1.query)(`SELECT relasi_id FROM relasi_bimbingan 
-       WHERE nim = $1 AND nidn = $2 AND (tgl_selesai IS NULL OR tgl_selesai >= CURRENT_DATE)`, [targetNim, user.nidn]);
+       WHERE nim = $1 AND nidn = $2 AND jenis = $3 AND is_aktif = TRUE`, [targetNim, user.nidn, jenis]);
         if (relasiRes.rows.length === 0) {
-            (0, response_util_1.sendError)(res, 'Akses ditolak. Dosen hanya dapat mengakses mahasiswa perwalian atau bimbingan TA aktif (BRL-13)', 403, 'FORBIDDEN');
+            (0, response_util_1.sendError)(res, `Akses ditolak. Dosen hanya dapat mengakses mahasiswa dengan relasi ${jenis} aktif (BRL-13)`, 403, 'FORBIDDEN');
             return;
         }
         return next();

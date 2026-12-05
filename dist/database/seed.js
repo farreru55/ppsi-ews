@@ -3,202 +3,186 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.seedData = void 0;
 const bcryptjs_1 = __importDefault(require("bcryptjs"));
 const database_1 = require("../config/database");
 const risk_service_1 = require("../modules/risk/risk.service");
 const logger_util_1 = require("../utils/logger.util");
-const seedData = async () => {
-    logger_util_1.logger.info('Memulai seeding data realistis EWS Universitas Dinamika...');
-    const passwordHash = await bcryptjs_1.default.hash('password123', 10);
+const DOSBING_PRIMARY_NIDN = '0705058305';
+const DOSBING_SECONDARY_NIDN = '9999999999';
+async function seedData() {
+    logger_util_1.logger.info('Memulai seeding database EWS baru...');
     // 1. Program Studi
     await (0, database_1.query)(`
-    INSERT INTO program_studi (prodi_id, kode_prodi, nama_prodi, fakultas) VALUES
-      (1, 'SI', 'S1 Sistem Informasi', 'Fakultas Teknologi dan Informatika'),
-      (2, 'TI', 'S1 Teknik Informatika', 'Fakultas Teknologi dan Informatika')
-    ON CONFLICT (prodi_id) DO NOTHING;
+    INSERT INTO program_studi (kode_prodi, nama_prodi, fakultas)
+    VALUES ('SI', 'S1 Sistem Informasi', 'Fakultas Teknologi dan Informatika')
+    ON CONFLICT (kode_prodi) DO NOTHING
   `);
-    // 2. Semester
-    await (0, database_1.query)(`
-    INSERT INTO semester (semester_id, tahun_ajaran, jenis, tgl_mulai, tgl_selesai, is_aktif) VALUES
-      (1, '2025/2026', 'GENAP', '2026-02-01', '2026-07-31', false),
-      (2, '2026/2027', 'GANJIL', '2026-08-01', '2027-01-31', true)
-    ON CONFLICT (semester_id) DO NOTHING;
-  `);
-    // 3. Roles
-    await (0, database_1.query)(`
-    INSERT INTO roles (role_id, nama_role) VALUES
-      (1, 'MAHASISWA'),
-      (2, 'DOSEN_WALI'),
-      (3, 'DOSBING_TA'),
-      (4, 'KAPRODI'),
-      (5, 'KOORD_TA'),
-      (6, 'ADMIN')
-    ON CONFLICT (role_id) DO NOTHING;
-  `);
-    // 4. Dosen
-    await (0, database_1.query)(`
-    INSERT INTO dosen (nidn, nama, prodi_id, email, no_wa) VALUES
-      ('0701018001', 'Dr. Teguh Sutanto, M.Kom', 1, 'teguh@dinamika.ac.id', '628113334441'),
-      ('0715058501', 'Anik Vega Vitianingsih, M.T', 1, 'vega@dinamika.ac.id', '628113334442'),
-      ('0720088801', 'Bagus Satrio Wicaksono, M.Kom', 1, 'bagus.satrio@dinamika.ac.id', '628113334443'),
-      ('0712038702', 'Diana Rahmawati, M.Kom', 1, 'diana@dinamika.ac.id', '628113334444')
-    ON CONFLICT (nidn) DO NOTHING;
-  `);
-    // 5. Mahasiswa
-    await (0, database_1.query)(`
-    INSERT INTO mahasiswa (nim, nama, prodi_id, tgl_masuk, status_aktif, no_wa, email) VALUES
-      ('26410105001', 'Bagus Tilas Hidayatullah', 1, '2024-09-01', true, '6281234567801', '26410105001@dinamika.ac.id'),
-      ('24410100016', 'Farrel Endra Asrory', 1, '2021-09-01', true, '6281234567802', '24410100016@dinamika.ac.id'),
-      ('24410100007', 'Michael Christopher', 1, '2020-09-01', true, '6281234567803', '24410100007@dinamika.ac.id'),
-      ('24410100013', 'Novian Ardi Zulfikar', 1, '2022-09-01', true, '6281234567804', '24410100013@dinamika.ac.id'),
-      ('24410100015', 'Dimitri Yusuf Prabowo', 1, '2021-09-01', true, '6281234567805', '24410100015@dinamika.ac.id'),
-      ('24410100017', 'Rafi Firdaus Fauzi', 1, '2021-09-01', true, '6281234567806', '24410100017@dinamika.ac.id')
-    ON CONFLICT (nim) DO NOTHING;
-  `);
-    // 6. Users & User Roles
-    const users = [
-        { username: 'admin', nidn: null, nim: null, roles: [6] },
-        { username: 'kaprodi.si', nidn: '0701018001', nim: null, roles: [4] },
-        { username: 'koord.ta', nidn: '0715058501', nim: null, roles: [5] },
-        { username: 'doswal.bagus', nidn: '0720088801', nim: null, roles: [2, 3] },
-        { username: 'doswal.diana', nidn: '0712038702', nim: null, roles: [2] },
-        { username: '26410105001', nidn: null, nim: '26410105001', roles: [1] },
-        { username: '24410100016', nidn: null, nim: '24410100016', roles: [1] },
-        { username: '24410100007', nidn: null, nim: '24410100007', roles: [1] },
-        { username: '24410100013', nidn: null, nim: '24410100013', roles: [1] },
-        { username: '24410100015', nidn: null, nim: '24410100015', roles: [1] },
-        { username: '24410100017', nidn: null, nim: '24410100017', roles: [1] },
+    const prodiRes = await (0, database_1.query)(`SELECT prodi_id FROM program_studi WHERE kode_prodi = 'SI'`);
+    const prodiId = prodiRes.rows[0].prodi_id;
+    // 2. Roles
+    const roleNames = ['MAHASISWA', 'DOSEN_WALI', 'DOSBING_TA', 'KAPRODI', 'SEKRETARIS_PIMPINAN'];
+    for (const r of roleNames) {
+        await (0, database_1.query)(`INSERT INTO roles (nama_role) VALUES ($1) ON CONFLICT (nama_role) DO NOTHING`, [r]);
+    }
+    const rolesRes = await (0, database_1.query)(`SELECT role_id, nama_role FROM roles`);
+    const roleMap = {};
+    for (const r of rolesRes.rows)
+        roleMap[r.nama_role] = r.role_id;
+    const passwordHash = await bcryptjs_1.default.hash('password123', 10);
+    // 3. Dosen
+    const dosenList = [
+        { nidn: '0701018501', nama: 'Bagus Tilas Hidayatullah, S.Kom., M.Kom.', username: 'doswal', roles: ['DOSEN_WALI'] },
+        { nidn: '0702028602', nama: 'Diana Rahmawati, S.T., M.T.', username: 'doswal.diana', roles: ['DOSEN_WALI'] },
+        { nidn: DOSBING_PRIMARY_NIDN, nama: 'Rizky Pratama, S.Kom., M.Kom.', username: 'dosbing', roles: ['DOSBING_TA'] },
+        { nidn: DOSBING_SECONDARY_NIDN, nama: 'Dosen Pembimbing Demo 2', username: 'dosbing2', roles: ['DOSBING_TA'] },
+        { nidn: '0703038003', nama: 'Dr. Hendra Wijaya, M.Kom.', username: 'kaprodi.si', roles: ['KAPRODI'] },
     ];
-    for (const u of users) {
-        const res = await (0, database_1.query)(`INSERT INTO users (username, password_hash, nim, nidn, is_aktif)
-       VALUES ($1, $2, $3, $4, true)
-       ON CONFLICT (username) DO UPDATE SET password_hash = $2
-       RETURNING user_id`, [u.username, passwordHash, u.nim, u.nidn]);
-        const userId = res.rows[0].user_id;
-        for (const roleId of u.roles) {
-            await (0, database_1.query)(`INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [userId, roleId]);
+    for (const d of dosenList) {
+        await (0, database_1.query)(`INSERT INTO dosen (nidn, nama, prodi_id, email, no_wa)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (nidn) DO UPDATE SET nama = EXCLUDED.nama`, [d.nidn, d.nama, prodiId, `${d.username}@dinamika.ac.id`, '081234567890']);
+        const uRes = await (0, database_1.query)(`INSERT INTO users (username, password_hash, nama, nidn, prodi_id)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (nidn) DO UPDATE
+         SET username = EXCLUDED.username, password_hash = EXCLUDED.password_hash,
+             nama = EXCLUDED.nama, prodi_id = EXCLUDED.prodi_id
+       RETURNING user_id`, [d.username, passwordHash, d.nama, d.nidn, prodiId]);
+        await (0, database_1.query)(`DELETE FROM user_roles WHERE user_id = $1`, [uRes.rows[0].user_id]);
+        for (const rName of d.roles) {
+            await (0, database_1.query)(`INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [uRes.rows[0].user_id, roleMap[rName]]);
         }
     }
-    // 7. Relasi Bimbingan
-    await (0, database_1.query)(`
-    INSERT INTO relasi_bimbingan (nim, nidn, jenis, tgl_mulai) VALUES
-      ('26410105001', '0720088801', 'DOSEN_WALI', '2024-09-01'),
-      ('24410100007', '0720088801', 'DOSEN_WALI', '2020-09-01'),
-      ('24410100007', '0720088801', 'DOSBING_TA', '2024-02-01'),
-      ('24410100013', '0720088801', 'DOSEN_WALI', '2022-09-01'),
-      ('24410100015', '0720088801', 'DOSEN_WALI', '2021-09-01'),
-      ('24410100015', '0720088801', 'DOSBING_TA', '2024-08-01'),
-      ('24410100016', '0712038702', 'DOSEN_WALI', '2021-09-01'),
-      ('24410100017', '0712038702', 'DOSEN_WALI', '2021-09-01')
-    ON CONFLICT DO NOTHING;
+    // Sekretaris Pimpinan
+    const sekpimRes = await (0, database_1.query)(`INSERT INTO users (username, password_hash, nama, prodi_id)
+     VALUES ('sekpim', $1, 'Sekretaris Pimpinan', $2)
+     ON CONFLICT (username) DO UPDATE SET password_hash = EXCLUDED.password_hash, nama = EXCLUDED.nama
+     RETURNING user_id`, [passwordHash, prodiId]);
+    await (0, database_1.query)(`INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [sekpimRes.rows[0].user_id, roleMap['SEKRETARIS_PIMPINAN']]);
+    // Use the existing student linked to the demo account; never seed student profiles.
+    const demoStudentRes = await (0, database_1.query)(`
+    SELECT m.nim
+    FROM mahasiswa m
+    JOIN users u ON u.nim = m.nim
+    JOIN user_roles ur ON ur.user_id = u.user_id
+    JOIN roles r ON r.role_id = ur.role_id
+    WHERE u.username = 'mahasiswa'
+      AND r.nama_role = 'MAHASISWA'
+      AND m.status_aktif = TRUE
+    LIMIT 1
   `);
-    // 8. Tugas Akhir & Milestone & Bimbingan
-    // Mahasiswa 24410100007: TA diperpanjang 2 semester (Memicu BRL-04 Override jika SSKM < ambang)
-    const ta1 = await (0, database_1.query)(`
-    INSERT INTO tugas_akhir (nim, jenis, judul, semester_mulai_id, jml_perpanjangan, tgl_bebas_pustaka)
-    VALUES ('24410100007', 'TA', 'Rancang Bangun EWS Smart University', 1, 2, NULL)
-    ON CONFLICT DO NOTHING RETURNING ta_id;
-  `);
-    if (ta1.rows.length > 0) {
-        const taId = ta1.rows[0].ta_id;
-        await (0, database_1.query)(`
-      INSERT INTO ta_milestone (ta_id, tahap, tgl_mulai, status) VALUES
-        (${taId}, 'PROPOSAL', '2024-02-15', 'SELESAI'),
-        (${taId}, 'SEMPRO', '2024-04-10', 'SELESAI'),
-        (${taId}, 'BIMBINGAN', '2024-05-01', 'BERJALAN')
-      ON CONFLICT DO NOTHING;
-    `);
-        // 3x bimbingan (kurang dari 8)
-        await (0, database_1.query)(`
-      INSERT INTO bimbingan_log (ta_id, nidn, tgl_bimbingan, topik, terverifikasi) VALUES
-        (${taId}, '0720088801', '2024-05-10', 'Revisi Bab 1', true),
-        (${taId}, '0720088801', '2024-06-02', 'Metodologi Penelitian', true),
-        (${taId}, '0720088801', '2024-07-01', 'Desain Arsitektur', true)
-      ON CONFLICT DO NOTHING;
-    `);
+    if (demoStudentRes.rows.length === 0) {
+        throw new Error('Akun demo mahasiswa harus sudah terhubung ke mahasiswa aktif sebelum seeding.');
     }
-    // Mahasiswa 24410100015: Bimbingan macet > 30 hari
-    const ta2 = await (0, database_1.query)(`
-    INSERT INTO tugas_akhir (nim, jenis, judul, semester_mulai_id, jml_perpanjangan, tgl_bebas_pustaka)
-    VALUES ('24410100015', 'TA', 'Sistem Pakar Diagnosa Penyakit', 1, 1, NULL)
-    ON CONFLICT DO NOTHING RETURNING ta_id;
+    const demoStudentNim = demoStudentRes.rows[0].nim;
+    const tahapList = [
+        { urutan: 1, tahap: 'Proposal', ket: 'Judul & pembimbing disetujui' },
+        { urutan: 2, tahap: 'Sempro', ket: 'Lulus seminar proposal' },
+        { urutan: 3, tahap: 'Bimbingan', ket: 'Proses bimbingan rutin' },
+        { urutan: 4, tahap: 'Semhas', ket: 'Syarat: min. 8 bimbingan' },
+        { urutan: 5, tahap: 'Sidang', ket: 'Syarat: lulus Semhas & bebas E' },
+        { urutan: 6, tahap: 'Yudisium', ket: 'Syarat: Bebas Pustaka, TOEFL, SSKM' },
+    ];
+    await (0, database_1.query)(`INSERT INTO relasi_bimbingan (nim, nidn, jenis, is_aktif)
+     VALUES ($1, '0701018501', 'DOSEN_WALI', true)
+     ON CONFLICT DO NOTHING`, [demoStudentNim]);
+    await (0, database_1.query)(`INSERT INTO tugas_akhir (nim, judul, jml_perpanjangan, bimbingan_terverifikasi, bimbingan_minimal, hari_tanpa_bimbingan)
+     VALUES ($1, 'Tugas Akhir Mahasiswa', 0, 0, 8, 0)
+     ON CONFLICT (nim) DO NOTHING`, [demoStudentNim]);
+    const taRes = await (0, database_1.query)(`SELECT ta_id FROM tugas_akhir WHERE nim = $1`, [demoStudentNim]);
+    const demoTaId = taRes.rows[0].ta_id;
+    const taStudentsRes = await (0, database_1.query)(`
+    SELECT m.nim
+    FROM mahasiswa m
+    JOIN tugas_akhir ta ON ta.nim = m.nim
+    WHERE m.status_aktif = TRUE
+    ORDER BY m.nim
   `);
-    if (ta2.rows.length > 0) {
-        const taId = ta2.rows[0].ta_id;
-        await (0, database_1.query)(`
-      INSERT INTO ta_milestone (ta_id, tahap, tgl_mulai, status) VALUES
-        (${taId}, 'PROPOSAL', '2024-08-01', 'SELESAI'),
-        (${taId}, 'BIMBINGAN', '2024-09-01', 'BERJALAN')
-      ON CONFLICT DO NOTHING;
-    `);
-        // Log bimbingan terakhir 45 hari lalu
-        await (0, database_1.query)(`
-      INSERT INTO bimbingan_log (ta_id, nidn, tgl_bimbingan, topik, terverifikasi) VALUES
-        (${taId}, '0720088801', CURRENT_DATE - INTERVAL '45 days', 'Konsultasi Bab 2', true)
-      ON CONFLICT DO NOTHING;
-    `);
+    const taStudents = taStudentsRes.rows;
+    const splitIndex = Math.ceil(taStudents.length / 2);
+    if (taStudents.length > 0) {
+        const studentNims = taStudents.map((student) => student.nim);
+        await (0, database_1.withTransaction)(async (client) => {
+            await client.query(`UPDATE relasi_bimbingan
+         SET is_aktif = FALSE
+         WHERE jenis = 'DOSBING_TA' AND is_aktif = TRUE AND nim = ANY($1::varchar[])`, [studentNims]);
+            for (let index = 0; index < taStudents.length; index += 1) {
+                const nidn = index < splitIndex ? DOSBING_PRIMARY_NIDN : DOSBING_SECONDARY_NIDN;
+                await client.query(`INSERT INTO relasi_bimbingan (nim, nidn, jenis, is_aktif)
+           VALUES ($1, $2, 'DOSBING_TA', TRUE)`, [taStudents[index].nim, nidn]);
+            }
+        });
     }
-    // 9. Mata Kuliah (Master)
-    await (0, database_1.query)(`
-    INSERT INTO mata_kuliah (kode_mk, nama_mk, sks) VALUES
-      ('SI101', 'Pengembangan Sistem Informasi', 3),
-      ('SI102', 'Basis Data Lanjut', 3),
-      ('SI301', 'Arsitektur Enterprise', 3),
-      ('SI302', 'Tata Kelola TI', 3)
-    ON CONFLICT (kode_mk) DO NOTHING;
-  `);
-    // 10. Scan Run awal untuk snapshot
-    const scanRes = await (0, database_1.query)(`
-    INSERT INTO scan_run (semester_id, jenis, status, jml_mahasiswa)
-    VALUES (2, 'ULANG', 'SELESAI', 6)
-    RETURNING scan_id;
-  `);
-    const scanId = scanRes.rows[0].scan_id;
-    // 11. Snapshot Mahasiswa (Gabungan Akademik, SSKM, Event, Keuangan tanpa nominal BRL-14)
-    await (0, database_1.query)(`
-    INSERT INTO snapshot_mahasiswa (
-      scan_id, nim, sks_lulus, ipk, jml_nilai_d, jml_nilai_e, skor_toefl, sisa_masa_studi,
-      total_poin_sskm, jml_event_wajib_terlewat, status_ukt, memblokir_pendaftaran
-    ) VALUES
-      (${scanId}, '26410105001', 45, 3.85, 0, 0, 500, 6, 180, 0, 'LUNAS', false),
-      (${scanId}, '24410100016', 130, 3.40, 1, 0, 480, 2, 120, 0, 'LUNAS', false),
-      (${scanId}, '24410100007', 132, 2.75, 2, 1, 410, 1, 70, 1, 'LUNAS', false),
-      (${scanId}, '24410100013', 85, 2.90, 1, 0, 430, 4, 90, 0, 'LUNAS', false),
-      (${scanId}, '24410100015', 125, 3.10, 0, 0, 460, 2, 110, 0, 'LUNAS', false),
-      (${scanId}, '24410100017', 128, 3.20, 0, 0, 470, 2, 105, 0, 'MENUNGGAK', true)
-    ON CONFLICT (scan_id, nim) DO NOTHING;
-  `);
-    // 12. Presensi Matkul
-    await (0, database_1.query)(`
-    INSERT INTO presensi_matkul (scan_id, nim, kode_mk, jml_pertemuan, jml_hadir) VALUES
-      (${scanId}, '26410105001', 'SI101', 14, 14),
-      (${scanId}, '26410105001', 'SI102', 14, 13),
-      (${scanId}, '24410100013', 'SI301', 14, 9),
-      (${scanId}, '24410100013', 'SI302', 14, 8)
-    ON CONFLICT (scan_id, nim, kode_mk) DO NOTHING;
-  `);
-    // 13. Progres Praktikum Smart Laboratory
-    await (0, database_1.query)(`
-    INSERT INTO progres_praktikum (scan_id, nim, kode_praktikum, status_lulus, jml_penggunaan_lab) VALUES
-      (${scanId}, '26410105001', 'LAB-SI-01', true, 10),
-      (${scanId}, '24410100016', 'LAB-SI-02', true, 12),
-      (${scanId}, '24410100007', 'LAB-SI-02', false, 4),
-      (${scanId}, '24410100015', 'LAB-SI-02', true, 14)
-    ON CONFLICT (scan_id, nim, kode_praktikum) DO NOTHING;
-  `);
-    // 14. Jalankan kalkulasi batch scan awal agar tabel risk_score terisi!
-    logger_util_1.logger.info('Menjalankan pemindaian kalkulasi risiko awal untuk 6 mahasiswa seed...');
-    const scanResult = await risk_service_1.RiskService.runBatchScan('ULANG', 2);
-    logger_util_1.logger.info(`Pemindaian awal selesai. ${scanResult.jmlMahasiswa} mahasiswa terhitung.`);
-    logger_util_1.logger.info('Seeding database EWS berhasil diselesaikan!');
-};
-exports.seedData = seedData;
-if (require.main === module) {
-    (0, exports.seedData)()
-        .then(() => database_1.pool.end())
-        .catch((err) => {
-        console.error(err);
-        process.exit(1);
-    });
+    for (const t of tahapList) {
+        await (0, database_1.query)(`INSERT INTO ta_milestone (ta_id, urutan, tahap, status, durasi, keterangan)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (ta_id, urutan) DO NOTHING`, [demoTaId, t.urutan, t.tahap, t.urutan === 1 ? 'AKTIF' : 'MENUNGGU', '-', t.ket]);
+    }
+    const existingAp = await (0, database_1.query)(`SELECT COUNT(*) FROM action_plan WHERE nim = $1`, [demoStudentNim]);
+    if (parseInt(existingAp.rows[0].count, 10) === 0) {
+        await (0, database_1.query)(`INSERT INTO action_plan (nim, judul, deskripsi, tag, tag_type, selesai) VALUES
+       ($1, 'Jadwalkan bimbingan TA', 'Hubungi dosen pembimbing untuk sesi bimbingan rutin berikutnya', 'Prioritas tinggi', 'danger', false),
+       ($1, 'Selesaikan minimal 8 sesi bimbingan', 'Penuhi syarat bimbingan terverifikasi untuk daftar Semhas/Sidang', '14 hari', 'warning', false),
+       ($1, 'Lengkapi 100 poin SSKM', 'Ikuti kegiatan kemahasiswaan atau seminar terverifikasi prodi', '30 hari', 'warning', false)`, [demoStudentNim]);
+    }
+    // 5. Counseling dan bimbingan lintas triwulan untuk data demo
+    const existingCns = await (0, database_1.query)(`SELECT COUNT(*) FROM counseling_log`);
+    if (parseInt(existingCns.rows[0].count, 10) === 0) {
+        await (0, database_1.query)(`INSERT INTO counseling_log (nim, nidn, tanggal, target, kendala, rekomendasi, jenis_konseling) VALUES
+       ($1, '0701018501', make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 2, 14), make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 3, 1),
+        'Kesulitan mengambil data lapangan dan jadwal kerja paruh waktu bentrok kuliah pagi.',
+        'Susun jadwal pengambilan data dan konsultasi mingguan dengan dosen wali.', 'AKADEMIK'),
+       ($1, '0701018501', make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 5, 15), make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 5, 29),
+        'Nilai mata kuliah prasyarat dan tunggakan administrasi menghambat progres studi.',
+        'Buat rencana pengulangan mata kuliah dan konsultasikan bantuan administrasi.', 'AKADEMIK'),
+       ($1, '${DOSBING_PRIMARY_NIDN}', make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 8, 20), make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 8, 27),
+        'Analisis data TA belum selesai dan revisi metodologi masih terbuka.',
+        'Selesaikan analisis data dan kirim revisi metodologi sebelum pertemuan berikutnya.', 'TA'),
+       ($1, '0701018501', make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 11, 18), make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 12, 2),
+        'Jadwal kuliah dan konsultasi akademik belum tersusun konsisten.',
+        'Buat jadwal belajar mingguan dan tinjau kembali pada awal Desember.', 'AKADEMIK')`, [demoStudentNim]);
+    }
+    const existingBimbingan = await (0, database_1.query)(`SELECT COUNT(*) FROM bimbingan_log WHERE ta_id = $1`, [demoTaId]);
+    if (parseInt(existingBimbingan.rows[0].count, 10) === 0) {
+        await (0, database_1.query)(`INSERT INTO bimbingan_log (
+         ta_id, nidn, tgl_bimbingan, topik, catatan, milestone_diperbarui, tahap_milestone
+       )
+       SELECT $1, '${DOSBING_PRIMARY_NIDN}', sample.tgl_bimbingan::date,
+              sample.topik, sample.catatan, FALSE, NULL
+       FROM (VALUES
+        (make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 2, 12), 'Penyusunan proposal', 'Perjelas rumusan masalah dan batasan penelitian.'),
+        (make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 5, 12), 'Seminar proposal', 'Tambahkan sumber data dan rincian metode.'),
+        (make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 8, 18), 'Evaluasi progres TA', 'Perbaiki rancangan eksperimen dan jadwalkan konsultasi.'),
+        (make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 11, 14), 'Revisi hasil', 'Lengkapi pembahasan dan siapkan draft bab akhir.')
+       ) AS sample(tgl_bimbingan, topik, catatan)`, [demoTaId]);
+    }
+    // 6. Escalations awal
+    const existingEsc = await (0, database_1.query)(`SELECT COUNT(*) FROM escalations`);
+    if (parseInt(existingEsc.rows[0].count, 10) === 0) {
+        await (0, database_1.query)(`INSERT INTO escalations (nim, hari, pemicu, keterangan, ditindaklanjuti) VALUES
+       ($1, 18, 'Bimbingan belum tercatat', 'Dosen wali perlu meninjau progres mahasiswa demo', false),
+       ($1, 16, 'Perlu tindak lanjut akademik', 'Prodi perlu meninjau progres mahasiswa demo', false)`, [demoStudentNim]);
+    }
+    // 7. Config Rule
+    const defaultConfigs = [
+        ['BOBOT_TA', 40],
+        ['BOBOT_AKADEMIK', 30],
+        ['BOBOT_SSKM', 15],
+        ['BOBOT_KEUANGAN', 15],
+        ['BATAS_KUNING', 40],
+        ['BATAS_MERAH', 70],
+        ['N_HARI', 3],
+        ['M_HARI', 14],
+    ];
+    for (const [param, val] of defaultConfigs) {
+        await (0, database_1.query)(`INSERT INTO config_rule (parameter, nilai) VALUES ($1, $2) ON CONFLICT (parameter) DO NOTHING`, [param, val]);
+    }
+    // 8. Jalankan pemindaian risiko awal
+    await risk_service_1.RiskService.runScan('MANUAL');
+    logger_util_1.logger.info('Seeding database EWS baru selesai!');
 }
+seedData()
+    .then(() => process.exit(0))
+    .catch((err) => {
+    console.error('Seed error:', err);
+    process.exit(1);
+});

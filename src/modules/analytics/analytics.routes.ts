@@ -8,7 +8,7 @@ const router = Router();
 router.get(
   '/ktw',
   authenticate,
-  requireRoles('KAPRODI', 'KOORD_TA', 'ADMIN'),
+  requireRoles('KAPRODI', 'SEKRETARIS_PIMPINAN'),
   AnalyticsController.getKtwAnalytics
 );
 

@@ -45,9 +45,9 @@ backend/
 │   │   ├── database.ts             # Pool koneksi pg & query helper
 │   │   └── environment.ts          # Typed environment variables
 │   ├── database/
-│   │   ├── schema.sql              # DDL 26 tabel, view analitik, trigger PostgreSQL
+│   │   ├── schema.sql              # Skema idempoten: 16 tabel awal dan tambahan bimbingan_log
 │   │   ├── migrate.ts              # Script eksekusi DDL migrasi
-│   │   └── seed.ts                 # Seeder data realistis 6 mahasiswa & 4 peran dosen
+│   │   └── seed.ts                 # Seeder demo 5 peran dan log konseling/bimbingan lintas triwulan
 │   ├── middlewares/
 │   │   ├── auth.middleware.ts      # Verifikasi JWT bearer token
 │   │   ├── role.middleware.ts      # Verifikasi peran RBAC
@@ -58,6 +58,8 @@ backend/
 │   ├── modules/
 │   │   ├── auth/                   # Login, refresh token, profil akun
 │   │   ├── students/               # Detail risiko mhs, advisees dosen wali
+│   │   ├── doswal/                 # Laporan konseling triwulanan dan PDF Dosen Wali
+│   │   ├── dosbing/                # Daftar mahasiswa TA dan log bimbingan
 │   │   ├── risk/                   # Multi-Factor Risk Scoring Engine
 │   │   ├── milestones/             # Tracking tahap TA & log bimbingan
 │   │   ├── academic/               # Presensi, IPK, SKS, nilai E, TOEFL, yudisium
@@ -98,16 +100,19 @@ Semua akun di bawah menggunakan kata sandi: `password123`
 
 | Username | Peran | Deskripsi |
 |---|---|---|
-| `admin` | `ADMIN` | Administrator EWS & konfigurasi rule |
-| `kaprodi.si` | `KAPRODI` | Dr. Teguh Sutanto, M.Kom (Kaprodi S1 SI) |
-| `koord.ta` | `KOORD_TA` | Anik Vega Vitianingsih, M.T (Koordinator TA) |
-| `doswal.bagus` | `DOSEN_WALI`, `DOSBING_TA` | Bagus Satrio Wicaksono, M.Kom (Dosen Wali & Pembimbing) |
-| `26410105001` | `MAHASISWA` | Bagus Tilas H. (Status **HIJAU** / Aman, IPK 3.85, SSKM 180) |
-| `24410100007` | `MAHASISWA` | Michael C. (Status **MERAH** / Red Alert Override BRL-04) |
+| `sekpim` | `SEKRETARIS_PIMPINAN` | Konfigurasi rule, pemindaian, dan audit sistem |
+| `kaprodi.si` | `KAPRODI` | Dr. Hendra Wijaya, M.Kom (Kaprodi S1 SI) |
+| `doswal` | `DOSEN_WALI` | Bagus Tilas Hidayatullah (Dosen Wali) |
+| `dosbing` | `DOSBING_TA` | Rizky Pratama (Dosen Pembimbing TA) |
+| `dosbing2` | `DOSBING_TA` | Dosen Pembimbing Demo 2 (NIDN demo `9999999999`) |
+| `26410105001` | `MAHASISWA` | Bagus Tilas Mahasiswa |
+| `mahasiswa` | `MAHASISWA` | Michael Christopher (NIM `24410100007`; login dengan username atau NIM) |
 | `24410100016` | `MAHASISWA` | Farrel Endra A. (Status **KUNING** / BRL-09 Sisa studi $\le 2$ sem) |
 | `24410100013` | `MAHASISWA` | Novian Ardi Z. (Status **KUNING** / Presensi $< 75\%$ & alpha $> 2\times$) |
 | `24410100015` | `MAHASISWA` | Dimitri Yusuf P. (Status **KUNING** / Bimbingan macet 45 hari) |
 | `24410100017` | `MAHASISWA` | Rafi Firdaus F. (Status **KUNING** / Tunggakan UKT blokir sidang) |
+
+Mahasiswa aktif yang memiliki data tugas akhir dibagi rata ke dua akun DOSBING berdasarkan urutan NIM.
 
 ---
 
@@ -120,7 +125,7 @@ Semua akun di bawah menggunakan kata sandi: `password123`
 ### Langkah Menjalankan:
 1. Pastikan PostgreSQL berjalan dan database `ews_db` telah dibuat.
 2. Atur kredensial pada `.env` (default: host localhost, user `postgres`, password `root`, database `ews_db`).
-3. Jalankan migrasi basis data (membuat 26 tabel, view, dan trigger):
+3. Jalankan migrasi basis data (mempertahankan tabel yang ada dan menerapkan penyesuaian skema):
    ```bash
    npm run migrate
    ```
@@ -128,6 +133,7 @@ Semua akun di bawah menggunakan kata sandi: `password123`
    ```bash
    npm run seed
    ```
+   Seeder tidak menambah atau mengubah baris `mahasiswa`. Seeder memakai mahasiswa aktif yang sudah terhubung ke akun `mahasiswa`; akun tersebut harus tersedia sebelum seeding.
 5. Jalankan server pengembangan:
    ```bash
    npm run dev
@@ -142,6 +148,32 @@ Semua akun di bawah menggunakan kata sandi: `password123`
    npm run test:api
    ```
 
+### Menjalankan dengan Docker Compose
+
+Stack Docker terdiri dari PostgreSQL, backend API, dan frontend Nginx. Data database saat ini disalin ke volume Docker baru; database Laragon sumber tidak diubah.
+
+1. Salin template konfigurasi dan ganti seluruh secret placeholder dengan nilai acak lokal:
+   ```powershell
+   Copy-Item .env.docker.example .env.docker
+   ```
+2. Nyalakan database Docker saja, lalu salin database lokal `ews_db`:
+   ```powershell
+   docker compose --env-file .env.docker up -d db
+   .\scripts\restore-current-db-to-docker.ps1
+   ```
+   Script membutuhkan `.env` lokal dan `pg_dump.exe`; file dump sementara dihapus setelah proses.
+3. Build dan jalankan seluruh layanan:
+   ```powershell
+   docker compose --env-file .env.docker up -d --build
+   ```
+4. Buka frontend di `http://localhost:8080`. API tersedia di `http://localhost:5001`; PostgreSQL Docker untuk DBeaver di `localhost:5433`.
+5. Untuk menghentikan layanan tanpa menghapus data:
+   ```powershell
+   docker compose --env-file .env.docker down
+   ```
+
+Volume `ews_postgres_data` dipertahankan saat container dihentikan. Jangan gunakan `docker compose down -v` kecuali memang ingin menghapus database Docker.
+
 ---
 
 ## 5. Ringkasan Endpoint Inti
@@ -155,20 +187,27 @@ Base URL: `http://localhost:5000/api/v1`
 | `POST` | `/api/v1/auth/refresh` | Publik | Perpanjangan access token |
 | `GET` | `/api/v1/auth/me` | Semua Peran | Profil akun pengguna yang sedang login |
 | `GET` | `/api/v1/students/me/risk` | `MAHASISWA` | Skor total, gauge status, dan 4 pilar pribadi |
-| `GET` | `/api/v1/advisees` | `DOSEN_WALI`, `DOSBING_TA` | Matriks mahasiswa bimbingan at-risk (Kuning & Merah) |
+| `GET` | `/api/v1/advisees` | `DOSEN_WALI` | Matriks mahasiswa perwalian aktif (cakupan `DOSEN_WALI`) |
+| `GET` | `/api/v1/doswal/laporan-konseling?tahun=2025&triwulan=1` | `DOSEN_WALI` | Ringkasan dan riwayat konseling triwulanan |
+| `GET` | `/api/v1/doswal/laporan-konseling/pdf?tahun=2025&triwulan=1` | `DOSEN_WALI` | Unduh PDF laporan konseling triwulanan |
+| `GET` | `/api/v1/dosbing/mahasiswa` | `DOSBING_TA` | Mahasiswa bimbingan TA, milestone, progres, dan risiko |
+| `GET` | `/api/v1/dosbing/bimbingan` | `DOSBING_TA` | Riwayat sesi bimbingan TA mahasiswa bimbingan aktif, termasuk status update milestone |
+| `POST` | `/api/v1/dosbing/bimbingan` | `DOSBING_TA` | Catat sesi bimbingan, update progres/milestone, dan audit |
+| `GET` | `/api/v1/dosbing/bimbingan/:nim` | `DOSBING_TA` | Riwayat bimbingan mahasiswa yang ditugaskan |
+| `POST` | `/api/v1/dosbing/counseling` | `DOSBING_TA` | Catat konseling tindak lanjut TA |
 | `GET` | `/api/v1/students/:id/risk` | Sesuai Scoping RBAC | Detail pemicu, riwayat tren, presensi, UKT |
 | `GET` | `/api/v1/students/:id/milestones` | Sesuai Scoping RBAC | Milestone TA, status macet $> 30$ hari, validasi $\ge 8$ bimbingan |
 | `POST` | `/api/v1/students/:id/counseling` | Dosen Terkait | Mencatat hasil konseling (append-only) |
-| `GET` | `/api/v1/action-plans/:id` | Mhs / Dosen / Admin | Detail action plan perbaikan |
-| `PATCH` | `/api/v1/action-plans/:id` | Mhs / Dosen / Admin | Memperbarui status pelaksanaan action plan |
-| `GET` | `/api/v1/escalations` | Dosen / Kaprodi / Admin | Antrean kasus Red Alert / evaluasi N & M hari |
-| `PATCH` | `/api/v1/escalations/:id` | Kaprodi / Dosen / Admin | Mencatat tindak lanjut kasus eskalasi |
-| `GET` | `/api/v1/analytics/ktw` | `KAPRODI`, `KOORD_TA`, `ADMIN` | Kesehatan KTW prodi & bottleneck analytics |
-| `GET` | `/api/v1/reports/export` | `KAPRODI`, `ADMIN` | Ekspor laporan eksekutif PDF / Excel |
-| `GET` | `/api/v1/config` | `ADMIN`, `KAPRODI` | Membaca konfigurasi bobot, ambang batas, N, M |
-| `PUT` | `/api/v1/config` | `ADMIN` | Mengubah bobot & ambang batas tanpa re-deploy |
-| `POST` | `/api/v1/scans` | `ADMIN` | Menjalankan pemindaian manual (202 Accepted) |
-| `GET` | `/api/v1/audit-logs` | `ADMIN` | Jejak audit aktivitas pengguna (append-only) |
+| `GET` | `/api/v1/action-plans/:id` | Mhs / Dosen / Sekretaris Pimpinan | Detail action plan perbaikan |
+| `PATCH` | `/api/v1/action-plans/:id` | Mhs / Dosen / Sekretaris Pimpinan | Memperbarui status pelaksanaan action plan |
+| `GET` | `/api/v1/escalations` | Dosen / Kaprodi / Sekretaris Pimpinan | Antrean kasus Red Alert / evaluasi N & M hari |
+| `PATCH` | `/api/v1/escalations/:id` | Kaprodi / Dosen Wali / Sekretaris Pimpinan | Mencatat tindak lanjut kasus eskalasi |
+| `GET` | `/api/v1/analytics/ktw` | `KAPRODI`, `SEKRETARIS_PIMPINAN` | Kesehatan KTW prodi & bottleneck analytics |
+| `GET` | `/api/v1/reports/export` | `KAPRODI`, `SEKRETARIS_PIMPINAN` | Ekspor laporan eksekutif PDF / Excel |
+| `GET` | `/api/v1/config` | `SEKRETARIS_PIMPINAN`, `KAPRODI` | Membaca konfigurasi bobot, ambang batas, N, M |
+| `PUT` | `/api/v1/config` | `SEKRETARIS_PIMPINAN` | Mengubah bobot & ambang batas tanpa re-deploy |
+| `POST` | `/api/v1/scans` | `SEKRETARIS_PIMPINAN` | Menjalankan pemindaian manual (202 Accepted) |
+| `GET` | `/api/v1/audit-logs` | `SEKRETARIS_PIMPINAN` | Jejak audit aktivitas pengguna (append-only) |
 | `GET` | `/api/v1/integration/analytics/aggregate` | API Key | Data agregat untuk University Dashboard |
 | `GET` | `/api/v1/integration/students/at-risk-courses` | API Key | Daftar mahasiswa berisiko untuk Smart Scheduling |
 | `POST` | `/api/v1/integration/webhooks/ai-advisor` | HMAC Signature | Menerima rekomendasi action plan dari AI Advisor |

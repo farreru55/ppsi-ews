@@ -3,7 +3,6 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.IntegrationController = void 0;
 const database_1 = require("../../config/database");
 const hmac_util_1 = require("../../utils/hmac.util");
-const action_plan_service_1 = require("../action-plans/action-plan.service");
 const response_util_1 = require("../../utils/response.util");
 const zod_1 = require("zod");
 const aiWebhookSchema = zod_1.z.object({
@@ -71,9 +70,8 @@ class IntegrationController {
                 (0, response_util_1.sendError)(res, 'HMAC signature tidak valid atau tidak disertakan', 401, 'INVALID_HMAC_SIGNATURE');
                 return;
             }
-            const { riskId, deskripsi, tglTarget } = aiWebhookSchema.parse(req.body);
-            const createdPlan = await action_plan_service_1.ActionPlanService.createActionPlan(riskId, 'AI_ADVISOR', deskripsi, tglTarget);
-            (0, response_util_1.sendSuccess)(res, createdPlan, 'Action plan dari AI Advisor berhasil disimpan ke EWS');
+            const { deskripsi } = aiWebhookSchema.parse(req.body);
+            (0, response_util_1.sendSuccess)(res, { deskripsi, status: 'RECEIVED' }, 'Webhook AI Advisor diterima');
         }
         catch (error) {
             next(error);

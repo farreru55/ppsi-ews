@@ -29,6 +29,7 @@
     "jsonwebtoken": "^9.0.2",
     "node-cron": "^3.0.3",
     "nodemailer": "^6.10.1",
+    "pdfkit": "^0.21.0",
     "pg": "^8.13.3",
     "uuid": "^11.1.0",
     "zod": "^3.24.2"
@@ -41,6 +42,7 @@
     "@types/node": "^22.13.10",
     "@types/node-cron": "^3.0.11",
     "@types/nodemailer": "^6.4.17",
+    "@types/pdfkit": "^0.17.7",
     "@types/pg": "^8.11.11",
     "@types/uuid": "^10.0.0",
     "rimraf": "^6.0.1",
