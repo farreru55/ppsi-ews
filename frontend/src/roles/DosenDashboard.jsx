@@ -1,14 +1,11 @@
-import React from 'react';
-import {
-  ShieldCheck, TrendingUp, BookOpen, CheckCircle2, LogOut, Search, Bell,
-  Eye, EyeOff, ArrowRight, Clock, AlertTriangle, Users, FileText, Sliders,
-  Activity, ChevronRight, Check, X, MessageSquare, Download, RefreshCw, Lock,
-  Calendar, Award, CreditCard, GraduationCap, Play
-} from 'lucide-react';
-import {
-  ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area, XAxis, YAxis,
-  Tooltip, CartesianGrid, RadialBarChart, RadialBar, PolarAngleAxis
-} from 'recharts';
+import React, { useEffect, useState } from 'react';
+import { api } from '../api';
+import { Download, Lock, Search } from 'lucide-react';
+import TablePagination from '../components/TablePagination';
+import useTablePagination from '../hooks/useTablePagination';
+
+const CURRENT_YEAR = new Date().getFullYear();
+const CURRENT_QUARTER = Math.floor(new Date().getMonth() / 3) + 1;
 
 export default function DosenDashboard({
   advisees,
@@ -22,13 +19,63 @@ export default function DosenDashboard({
   setDrawerStudent,
   setCounselingStudent,
   counselingLogs,
+  showToastMessage,
 }) {
+  const [year, setYear] = useState(CURRENT_YEAR);
+  const [quarter, setQuarter] = useState(CURRENT_QUARTER);
+  const [report, setReport] = useState(null);
+  const [reportError, setReportError] = useState('');
+  const [isLoadingReport, setIsLoadingReport] = useState(false);
+  const matrixPagination = useTablePagination(
+    filteredAdvisees,
+    `${searchQuery}|${statusFilter}|${sortOrder}`
+  );
+  const reportRows = report?.riwayat || [];
+  const reportPagination = useTablePagination(
+    reportRows,
+    `${year}-${quarter}-${reportRows.length}`
+  );
+
+  useEffect(() => {
+    let active = true;
+    setIsLoadingReport(true);
+    setReportError('');
+    api.getDoswalReport(year, quarter)
+      .then((data) => {
+        if (active) setReport(data);
+      })
+      .catch((error) => {
+        if (active) {
+          setReport(null);
+          setReportError(error.message || 'Gagal memuat laporan triwulanan.');
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingReport(false);
+      });
+    return () => { active = false; };
+  }, [year, quarter, counselingLogs]);
+
+  const handleDownloadReport = async () => {
+    try {
+      const file = await api.downloadDoswalReport(year, quarter);
+      const url = URL.createObjectURL(file);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `laporan-konseling-${year}-TW${quarter}.pdf`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      showToastMessage(error.message || 'Gagal mengunduh laporan PDF.', 'error');
+    }
+  };
+
   return (
     <>
               <div id="sec-matriks" className="flex flex-wrap items-end justify-between gap-4 scroll-mt-24">
                 <div>
                   <p className="text-[11px] font-bold tracking-[0.16em] text-[#C8102E] uppercase mb-1">
-                    DASHBOARD DPA & DOSBING TA
+                    DASHBOARD DOSEN WALI
                   </p>
                   <h1 className="text-2xl sm:text-[28px] font-bold text-slate-900 tracking-tight">
                     Mahasiswa Berisiko
@@ -108,7 +155,7 @@ export default function DosenDashboard({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-sm">
-                      {filteredAdvisees.map((mhs) => (
+                      {matrixPagination.pageItems.map((mhs) => (
                         <tr key={mhs.nim} className="hover:bg-slate-50/70 transition">
                           <td className="py-4 pr-4">
                             <div className="flex items-center gap-3">
@@ -165,9 +212,13 @@ export default function DosenDashboard({
                           </td>
                         </tr>
                       ))}
+                      {filteredAdvisees.length === 0 && (
+                        <tr><td colSpan="6" className="py-8 text-center text-sm text-slate-400">Tidak ada mahasiswa sesuai filter.</td></tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
+                <TablePagination {...matrixPagination} />
               </section>
 
               {/* Riwayat Konseling Terbaru (Append-Only BRL-16) */}
@@ -210,6 +261,97 @@ export default function DosenDashboard({
                     ))
                   )}
                 </div>
+              </section>
+
+              <section id="sec-laporan-konseling" className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-7 shadow-xs scroll-mt-24">
+                <div className="flex flex-wrap items-end justify-between gap-4 mb-5">
+                  <div>
+                    <p className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">LAPORAN PERIODIK</p>
+                    <h3 className="text-lg font-bold text-slate-900">Laporan Konseling (3 Bulanan)</h3>
+                  </div>
+                  <div className="flex flex-wrap items-end gap-3">
+                    <label className="text-xs font-semibold text-slate-600">
+                      Tahun
+                      <input
+                        type="number"
+                        min="2000"
+                        max="2200"
+                        value={year}
+                        onChange={(event) => { setIsLoadingReport(true); setReport(null); setReportError(''); setYear(Number(event.target.value)); }}
+                        className="block mt-1 w-28 px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-[#C8102E]"
+                      />
+                    </label>
+                    <label className="text-xs font-semibold text-slate-600">
+                      Periode Triwulan
+                      <select
+                        value={quarter}
+                        onChange={(event) => { setIsLoadingReport(true); setReport(null); setReportError(''); setQuarter(Number(event.target.value)); }}
+                        className="block mt-1 px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-[#C8102E]"
+                      >
+                        <option value="1">Triwulan I: Jan–Mar</option>
+                        <option value="2">Triwulan II: Apr–Jun</option>
+                        <option value="3">Triwulan III: Jul–Sep</option>
+                        <option value="4">Triwulan IV: Okt–Des</option>
+                      </select>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleDownloadReport}
+                      disabled={isLoadingReport}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#C8102E] hover:bg-[#A50D26] rounded-xl transition disabled:opacity-50"
+                    >
+                      <Download className="w-4 h-4" />
+                      Download Laporan PDF
+                    </button>
+                  </div>
+                </div>
+
+                {reportError && <p className="mb-4 p-3 text-sm text-red-700 bg-red-50 rounded-xl">{reportError}</p>}
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-5">
+                  {[
+                    ['Mahasiswa perwalian aktif', report?.totalMahasiswaPerwalianAktif ?? '—'],
+                    ['Mahasiswa dikonseling', report?.totalDikonseling ?? '—'],
+                    ['Risiko Hijau', report?.distribusiStatusRisiko?.HIJAU ?? '—'],
+                    ['Risiko Kuning', report?.distribusiStatusRisiko?.KUNING ?? '—'],
+                    ['Risiko Merah', report?.distribusiStatusRisiko?.MERAH ?? '—'],
+                  ].map(([label, value]) => (
+                    <div key={label} className="p-4 rounded-2xl bg-slate-50 border border-slate-200/70">
+                      <p className="text-xs text-slate-500">{label}</p>
+                      <p className="text-2xl font-bold text-slate-900 mt-1">{isLoadingReport ? '…' : value}</p>
+                    </div>
+                  ))}
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-100 text-[11px] font-bold tracking-wider text-slate-400 uppercase">
+                        <th className="pb-3 pr-4">TANGGAL</th>
+                        <th className="pb-3 px-4">NIM & NAMA MAHASISWA</th>
+                        <th className="pb-3 px-4">KENDALA UTAMA</th>
+                        <th className="pb-3 px-4">REKOMENDASI TINDAK LANJUT</th>
+                        <th className="pb-3 pl-4">TARGET EVALUASI</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-sm">
+                      {reportPagination.pageItems.map((row, index) => (
+                        <tr key={`${row.nim}-${row.tanggal}-${index}`} className="align-top">
+                          <td className="py-3 pr-4 whitespace-nowrap text-slate-600">{row.tanggal}</td>
+                          <td className="py-3 px-4">
+                            <p className="font-semibold text-slate-900">{row.nama_mahasiswa}</p>
+                            <p className="text-xs text-slate-500">{row.nim} · {row.angkatan} · {row.status_risiko}</p>
+                          </td>
+                          <td className="py-3 px-4 text-slate-600 min-w-48">{row.kendala}</td>
+                          <td className="py-3 px-4 text-slate-600 min-w-48">{row.rekomendasi}</td>
+                          <td className="py-3 pl-4 whitespace-nowrap text-slate-600">{row.target || '—'}</td>
+                        </tr>
+                      ))}
+                      {!isLoadingReport && reportRows.length === 0 && (
+                        <tr><td colSpan="5" className="py-8 text-center text-sm text-slate-400">Belum ada catatan konseling pada triwulan ini.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+                <TablePagination {...reportPagination} />
               </section>
     </>
   );

@@ -14,6 +14,8 @@ import configRoutes from './modules/configuration/config.routes';
 import scanRoutes from './modules/scans/scan.routes';
 import auditRoutes from './modules/audit/audit.routes';
 import integrationRoutes from './modules/integration/integration.routes';
+import doswalRoutes from './modules/doswal/doswal.routes';
+import dosbingRoutes from './modules/dosbing/dosbing.routes';
 import { AnalyticsController } from './modules/analytics/analytics.controller';
 import { authenticate } from './middlewares/auth.middleware';
 import { requireRoles } from './middlewares/role.middleware';
@@ -63,6 +65,8 @@ export const createApp = () => {
   apiV1.use('/scans', scanRoutes);
   apiV1.use('/audit-logs', auditRoutes);
   apiV1.use('/integration', integrationRoutes);
+  apiV1.use('/doswal', doswalRoutes);
+  apiV1.use('/dosbing', dosbingRoutes);
 
   // Alias endpoint sesuai Tabel 3 SDD: /api/v1/advisees -> students/advisees
   apiV1.use('/advisees', (req, res, next) => {
@@ -71,7 +75,7 @@ export const createApp = () => {
   });
 
   // Alias endpoint laporan: /api/v1/reports/export
-  apiV1.get('/reports/export', authenticate, requireRoles('KAPRODI', 'ADMIN'), AnalyticsController.exportReport);
+  apiV1.get('/reports/export', authenticate, requireRoles('KAPRODI', 'SEKRETARIS_PIMPINAN'), AnalyticsController.exportReport);
 
   app.use('/api/v1', apiV1);
 

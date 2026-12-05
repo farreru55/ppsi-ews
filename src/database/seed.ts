@@ -1,7 +1,10 @@
 import bcrypt from 'bcryptjs';
-import { query } from '../config/database';
+import { query, withTransaction } from '../config/database';
 import { RiskService } from '../modules/risk/risk.service';
 import { logger } from '../utils/logger.util';
+
+const DOSBING_PRIMARY_NIDN = '0705058305';
+const DOSBING_SECONDARY_NIDN = '9999999999';
 
 async function seedData() {
   logger.info('Memulai seeding database EWS baru...');
@@ -16,7 +19,7 @@ async function seedData() {
   const prodiId = prodiRes.rows[0].prodi_id;
 
   // 2. Roles
-  const roleNames = ['MAHASISWA', 'DOSEN_WALI', 'DOSBING_TA', 'KAPRODI', 'KOORD_TA', 'ADMIN'];
+  const roleNames = ['MAHASISWA', 'DOSEN_WALI', 'DOSBING_TA', 'KAPRODI', 'SEKRETARIS_PIMPINAN'];
   for (const r of roleNames) {
     await query(`INSERT INTO roles (nama_role) VALUES ($1) ON CONFLICT (nama_role) DO NOTHING`, [r]);
   }
@@ -28,10 +31,11 @@ async function seedData() {
 
   // 3. Dosen
   const dosenList = [
-    { nidn: '0701018501', nama: 'Bagus Tilas Hidayatullah, S.Kom., M.Kom.', username: 'doswal.bagus', roles: ['DOSEN_WALI', 'DOSBING_TA'] },
+    { nidn: '0701018501', nama: 'Bagus Tilas Hidayatullah, S.Kom., M.Kom.', username: 'doswal', roles: ['DOSEN_WALI'] },
     { nidn: '0702028602', nama: 'Diana Rahmawati, S.T., M.T.', username: 'doswal.diana', roles: ['DOSEN_WALI'] },
+    { nidn: DOSBING_PRIMARY_NIDN, nama: 'Rizky Pratama, S.Kom., M.Kom.', username: 'dosbing', roles: ['DOSBING_TA'] },
+    { nidn: DOSBING_SECONDARY_NIDN, nama: 'Dosen Pembimbing Demo 2', username: 'dosbing2', roles: ['DOSBING_TA'] },
     { nidn: '0703038003', nama: 'Dr. Hendra Wijaya, M.Kom.', username: 'kaprodi.si', roles: ['KAPRODI'] },
-    { nidn: '0704048204', nama: 'Ir. Ratna Sari, M.T.', username: 'koord.ta', roles: ['KOORD_TA'] },
   ];
 
   for (const d of dosenList) {
@@ -44,70 +48,44 @@ async function seedData() {
     const uRes = await query(
       `INSERT INTO users (username, password_hash, nama, nidn, prodi_id)
        VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (username) DO UPDATE SET password_hash = EXCLUDED.password_hash, nama = EXCLUDED.nama
+       ON CONFLICT (nidn) DO UPDATE
+         SET username = EXCLUDED.username, password_hash = EXCLUDED.password_hash,
+             nama = EXCLUDED.nama, prodi_id = EXCLUDED.prodi_id
        RETURNING user_id`,
       [d.username, passwordHash, d.nama, d.nidn, prodiId]
     );
+    await query(`DELETE FROM user_roles WHERE user_id = $1`, [uRes.rows[0].user_id]);
     for (const rName of d.roles) {
       await query(`INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [uRes.rows[0].user_id, roleMap[rName]]);
     }
   }
 
-  // Admin
-  const adminRes = await query(
+  // Sekretaris Pimpinan
+  const sekpimRes = await query(
     `INSERT INTO users (username, password_hash, nama, prodi_id)
-     VALUES ('admin', $1, 'Administrator Sistem', $2)
-     ON CONFLICT (username) DO UPDATE SET password_hash = EXCLUDED.password_hash
+     VALUES ('sekpim', $1, 'Sekretaris Pimpinan', $2)
+     ON CONFLICT (username) DO UPDATE SET password_hash = EXCLUDED.password_hash, nama = EXCLUDED.nama
      RETURNING user_id`,
     [passwordHash, prodiId]
   );
-  await query(`INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [adminRes.rows[0].user_id, roleMap['ADMIN']]);
+  await query(`INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [sekpimRes.rows[0].user_id, roleMap['SEKRETARIS_PIMPINAN']]);
 
-  // 4. Mahasiswa
-  const mhsList = [
-    {
-      nim: '24410100007', nama: 'Michael Christopher', angkatan: 2022, semester: 8, sisa: 6,
-      ipk: 3.24, sks: 132, e: 0, ketE: 'Tidak ada nilai E', toefl: 468, sskm: 75,
-      ukt: 'LUNAS', blokir: false, pustaka: false, presensi: 76,
-      judul: 'Rancang Bangun Early Warning System Keterlambatan Kelulusan',
-      perpanjangan: 0, bimb: 5, macet: 38, tahapAktif: 3, doswal: '0701018501'
-    },
-    {
-      nim: '24410100013', nama: 'Novian Ardi Zulfikar', angkatan: 2022, semester: 8, sisa: 4,
-      ipk: 2.68, sks: 118, e: 1, ketE: 'Riset Operasi (1 matkul perlu diulang)', toefl: 430, sskm: 85,
-      ukt: 'LUNAS', blokir: false, pustaka: false, presensi: 68,
-      judul: 'Implementasi Machine Learning untuk Prediksi Kelulusan',
-      perpanjangan: 1, bimb: 3, macet: 47, tahapAktif: 2, doswal: '0701018501'
-    },
-    {
-      nim: '24410100015', nama: 'Dimitri Yusuf Prabowo', angkatan: 2021, semester: 10, sisa: 2,
-      ipk: 2.85, sks: 126, e: 0, ketE: 'Tidak ada nilai E', toefl: 455, sskm: 70,
-      ukt: 'MENUNGGAK', blokir: true, pustaka: false, presensi: 72,
-      judul: 'Analisis Sentimen Media Sosial Menggunakan BERT',
-      perpanjangan: 2, bimb: 2, macet: 34, tahapAktif: 1, doswal: '0701018501'
-    },
-    {
-      nim: '24410100016', nama: 'Farrel Endra Asrory', angkatan: 2022, semester: 8, sisa: 6,
-      ipk: 3.45, sks: 136, e: 0, ketE: 'Tidak ada nilai E', toefl: 490, sskm: 90,
-      ukt: 'LUNAS', blokir: false, pustaka: false, presensi: 84,
-      judul: 'Sistem Informasi Manajemen Proyek Berbasis Web',
-      perpanjangan: 0, bimb: 6, macet: 31, tahapAktif: 4, doswal: '0701018501'
-    },
-    {
-      nim: '24410100017', nama: 'Rafi Firdaus Fauzi', angkatan: 2022, semester: 8, sisa: 6,
-      ipk: 3.72, sks: 140, e: 0, ketE: 'Tidak ada nilai E', toefl: 520, sskm: 115,
-      ukt: 'LUNAS', blokir: false, pustaka: true, presensi: 94,
-      judul: 'Audit Sistem Informasi Menggunakan Framework COBIT 2019',
-      perpanjangan: 0, bimb: 9, macet: 5, tahapAktif: 6, doswal: '0702028602'
-    },
-    {
-      nim: '26410105001', nama: 'Bagus Tilas Mahasiswa', angkatan: 2023, semester: 6, sisa: 8,
-      ipk: 3.60, sks: 110, e: 0, ketE: 'Tidak ada nilai E', toefl: 480, sskm: 105,
-      ukt: 'LUNAS', blokir: false, pustaka: false, presensi: 92,
-      judul: 'Pengembangan Dashboard Analitik Akademik',
-      perpanjangan: 0, bimb: 8, macet: 7, tahapAktif: 4, doswal: '0701018501'
-    },
-  ];
+  // Use the existing student linked to the demo account; never seed student profiles.
+  const demoStudentRes = await query(`
+    SELECT m.nim
+    FROM mahasiswa m
+    JOIN users u ON u.nim = m.nim
+    JOIN user_roles ur ON ur.user_id = u.user_id
+    JOIN roles r ON r.role_id = ur.role_id
+    WHERE u.username = 'mahasiswa'
+      AND r.nama_role = 'MAHASISWA'
+      AND m.status_aktif = TRUE
+    LIMIT 1
+  `);
+  if (demoStudentRes.rows.length === 0) {
+    throw new Error('Akun demo mahasiswa harus sudah terhubung ke mahasiswa aktif sebelum seeding.');
+  }
+  const demoStudentNim: string = demoStudentRes.rows[0].nim;
 
   const tahapList = [
     { urutan: 1, tahap: 'Proposal', ket: 'Judul & pembimbing disetujui' },
@@ -118,69 +96,105 @@ async function seedData() {
     { urutan: 6, tahap: 'Yudisium', ket: 'Syarat: Bebas Pustaka, TOEFL, SSKM' },
   ];
 
-  for (const m of mhsList) {
-    await query(
-      `INSERT INTO mahasiswa (nim, nama, prodi_id, angkatan, semester, sisa_masa_studi, ipk, sks_lulus, jml_nilai_e, ket_nilai_e, skor_toefl, poin_sskm, status_ukt, memblokir_pendaftaran, bebas_pustaka, presensi_terendah, no_wa, email)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
-       ON CONFLICT (nim) DO UPDATE SET nama = EXCLUDED.nama, ipk = EXCLUDED.ipk, presensi_terendah = EXCLUDED.presensi_terendah`,
-      [m.nim, m.nama, prodiId, m.angkatan, m.semester, m.sisa, m.ipk, m.sks, m.e, m.ketE, m.toefl, m.sskm, m.ukt, m.blokir, m.pustaka, m.presensi, '08123456789', `${m.nim}@dinamika.ac.id`]
-    );
+  await query(
+    `INSERT INTO relasi_bimbingan (nim, nidn, jenis, is_aktif)
+     VALUES ($1, '0701018501', 'DOSEN_WALI', true)
+     ON CONFLICT DO NOTHING`,
+    [demoStudentNim]
+  );
+  await query(
+    `INSERT INTO tugas_akhir (nim, judul, jml_perpanjangan, bimbingan_terverifikasi, bimbingan_minimal, hari_tanpa_bimbingan)
+     VALUES ($1, 'Tugas Akhir Mahasiswa', 0, 0, 8, 0)
+     ON CONFLICT (nim) DO NOTHING`,
+    [demoStudentNim]
+  );
+  const taRes = await query(`SELECT ta_id FROM tugas_akhir WHERE nim = $1`, [demoStudentNim]);
+  const demoTaId: string = taRes.rows[0].ta_id;
 
-    const uRes = await query(
-      `INSERT INTO users (username, password_hash, nama, nim, prodi_id)
-       VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (username) DO UPDATE SET password_hash = EXCLUDED.password_hash
-       RETURNING user_id`,
-      [m.nim, passwordHash, m.nama, m.nim, prodiId]
-    );
-    await query(`INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [uRes.rows[0].user_id, roleMap['MAHASISWA']]);
-
-    await query(
-      `INSERT INTO relasi_bimbingan (nim, nidn, jenis, is_aktif) VALUES ($1, $2, 'DOSEN_WALI', true) ON CONFLICT DO NOTHING`,
-      [m.nim, m.doswal]
-    );
-
-    const taRes = await query(
-      `INSERT INTO tugas_akhir (nim, judul, jml_perpanjangan, bimbingan_terverifikasi, bimbingan_minimal, hari_tanpa_bimbingan)
-       VALUES ($1, $2, $3, $4, 8, $5)
-       ON CONFLICT (nim) DO UPDATE SET bimbingan_terverifikasi = EXCLUDED.bimbingan_terverifikasi, hari_tanpa_bimbingan = EXCLUDED.hari_tanpa_bimbingan
-       RETURNING ta_id`,
-      [m.nim, m.judul, m.perpanjangan, m.bimb, m.macet]
-    );
-    const taId = taRes.rows[0].ta_id;
-
-    for (const t of tahapList) {
-      const st = t.urutan < m.tahapAktif ? 'SELESAI' : t.urutan === m.tahapAktif ? 'AKTIF' : 'MENUNGGU';
-      const dur = st === 'SELESAI' ? '14 hari' : st === 'AKTIF' ? `${m.macet} hari` : '-';
-      await query(
-        `INSERT INTO ta_milestone (ta_id, urutan, tahap, status, durasi, keterangan)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         ON CONFLICT (ta_id, urutan) DO UPDATE SET status = EXCLUDED.status, durasi = EXCLUDED.durasi`,
-        [taId, t.urutan, t.tahap, st, dur, t.ket]
+  const taStudentsRes = await query(`
+    SELECT m.nim
+    FROM mahasiswa m
+    JOIN tugas_akhir ta ON ta.nim = m.nim
+    WHERE m.status_aktif = TRUE
+    ORDER BY m.nim
+  `);
+  const taStudents: Array<{ nim: string }> = taStudentsRes.rows;
+  const splitIndex = Math.ceil(taStudents.length / 2);
+  if (taStudents.length > 0) {
+    const studentNims = taStudents.map((student) => student.nim);
+    await withTransaction(async (client) => {
+      await client.query(
+        `UPDATE relasi_bimbingan
+         SET is_aktif = FALSE
+         WHERE jenis = 'DOSBING_TA' AND is_aktif = TRUE AND nim = ANY($1::varchar[])`,
+        [studentNims]
       );
-    }
-
-    // Action plans
-    const existingAp = await query(`SELECT COUNT(*) FROM action_plan WHERE nim = $1`, [m.nim]);
-    if (parseInt(existingAp.rows[0].count, 10) === 0) {
-      await query(
-        `INSERT INTO action_plan (nim, judul, deskripsi, tag, tag_type, selesai) VALUES
-         ($1, 'Jadwalkan bimbingan TA', 'Hubungi dosen pembimbing untuk sesi bimbingan rutin berikutnya', 'Prioritas tinggi', 'danger', false),
-         ($1, 'Selesaikan minimal 8 sesi bimbingan', 'Penuhi syarat bimbingan terverifikasi untuk daftar Semhas/Sidang', '14 hari', 'warning', $2),
-         ($1, 'Lengkapi 100 poin SSKM', 'Ikuti kegiatan kemahasiswaan atau seminar terverifikasi prodi', '30 hari', 'warning', $3)`,
-        [m.nim, m.bimb >= 8, m.sskm >= 100]
-      );
-    }
+      for (let index = 0; index < taStudents.length; index += 1) {
+        const nidn = index < splitIndex ? DOSBING_PRIMARY_NIDN : DOSBING_SECONDARY_NIDN;
+        await client.query(
+          `INSERT INTO relasi_bimbingan (nim, nidn, jenis, is_aktif)
+           VALUES ($1, $2, 'DOSBING_TA', TRUE)`,
+          [taStudents[index].nim, nidn]
+        );
+      }
+    });
   }
 
-  // 5. Counseling Log awal
+  for (const t of tahapList) {
+    await query(
+      `INSERT INTO ta_milestone (ta_id, urutan, tahap, status, durasi, keterangan)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (ta_id, urutan) DO NOTHING`,
+      [demoTaId, t.urutan, t.tahap, t.urutan === 1 ? 'AKTIF' : 'MENUNGGU', '-', t.ket]
+    );
+  }
+
+  const existingAp = await query(`SELECT COUNT(*) FROM action_plan WHERE nim = $1`, [demoStudentNim]);
+  if (parseInt(existingAp.rows[0].count, 10) === 0) {
+    await query(
+      `INSERT INTO action_plan (nim, judul, deskripsi, tag, tag_type, selesai) VALUES
+       ($1, 'Jadwalkan bimbingan TA', 'Hubungi dosen pembimbing untuk sesi bimbingan rutin berikutnya', 'Prioritas tinggi', 'danger', false),
+       ($1, 'Selesaikan minimal 8 sesi bimbingan', 'Penuhi syarat bimbingan terverifikasi untuk daftar Semhas/Sidang', '14 hari', 'warning', false),
+       ($1, 'Lengkapi 100 poin SSKM', 'Ikuti kegiatan kemahasiswaan atau seminar terverifikasi prodi', '30 hari', 'warning', false)`,
+      [demoStudentNim]
+    );
+  }
+
+  // 5. Counseling dan bimbingan lintas triwulan untuk data demo
   const existingCns = await query(`SELECT COUNT(*) FROM counseling_log`);
   if (parseInt(existingCns.rows[0].count, 10) === 0) {
     await query(
-      `INSERT INTO counseling_log (nim, nidn, tanggal, target, kendala, rekomendasi)
-       VALUES ('24410100013', '0701018501', CURRENT_DATE - INTERVAL '5 days', CURRENT_DATE + INTERVAL '9 days',
-       'Kesulitan mengambil data lapangan dan jadwal kerja paruh waktu bentrok kuliah pagi.',
-       'Wajib bimbingan TA minimal 1x/minggu dan ajukan surat izin riset ke prodi.')`
+      `INSERT INTO counseling_log (nim, nidn, tanggal, target, kendala, rekomendasi, jenis_konseling) VALUES
+       ($1, '0701018501', make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 2, 14), make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 3, 1),
+        'Kesulitan mengambil data lapangan dan jadwal kerja paruh waktu bentrok kuliah pagi.',
+        'Susun jadwal pengambilan data dan konsultasi mingguan dengan dosen wali.', 'AKADEMIK'),
+       ($1, '0701018501', make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 5, 15), make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 5, 29),
+        'Nilai mata kuliah prasyarat dan tunggakan administrasi menghambat progres studi.',
+        'Buat rencana pengulangan mata kuliah dan konsultasikan bantuan administrasi.', 'AKADEMIK'),
+       ($1, '${DOSBING_PRIMARY_NIDN}', make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 8, 20), make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 8, 27),
+        'Analisis data TA belum selesai dan revisi metodologi masih terbuka.',
+        'Selesaikan analisis data dan kirim revisi metodologi sebelum pertemuan berikutnya.', 'TA'),
+       ($1, '0701018501', make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 11, 18), make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 12, 2),
+        'Jadwal kuliah dan konsultasi akademik belum tersusun konsisten.',
+        'Buat jadwal belajar mingguan dan tinjau kembali pada awal Desember.', 'AKADEMIK')`,
+      [demoStudentNim]
+    );
+  }
+  const existingBimbingan = await query(`SELECT COUNT(*) FROM bimbingan_log WHERE ta_id = $1`, [demoTaId]);
+  if (parseInt(existingBimbingan.rows[0].count, 10) === 0) {
+    await query(
+      `INSERT INTO bimbingan_log (
+         ta_id, nidn, tgl_bimbingan, topik, catatan, milestone_diperbarui, tahap_milestone
+       )
+       SELECT $1, '${DOSBING_PRIMARY_NIDN}', sample.tgl_bimbingan::date,
+              sample.topik, sample.catatan, FALSE, NULL
+       FROM (VALUES
+        (make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 2, 12), 'Penyusunan proposal', 'Perjelas rumusan masalah dan batasan penelitian.'),
+        (make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 5, 12), 'Seminar proposal', 'Tambahkan sumber data dan rincian metode.'),
+        (make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 8, 18), 'Evaluasi progres TA', 'Perbaiki rancangan eksperimen dan jadwalkan konsultasi.'),
+        (make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int, 11, 14), 'Revisi hasil', 'Lengkapi pembahasan dan siapkan draft bab akhir.')
+       ) AS sample(tgl_bimbingan, topik, catatan)`,
+      [demoTaId]
     );
   }
 
@@ -189,8 +203,9 @@ async function seedData() {
   if (parseInt(existingEsc.rows[0].count, 10) === 0) {
     await query(
       `INSERT INTO escalations (nim, hari, pemicu, keterangan, ditindaklanjuti) VALUES
-       ('24410100013', 18, 'Bimbingan macet 47 hari • Presensi 68%', 'Dosen wali belum merespons eskalasi N=3 hari', false),
-       ('24410100015', 16, 'Perpanjangan TA 2 semester • Tunggakan UKT', 'Memerlukan surat peringatan akademik tingkat prodi', false)`
+       ($1, 18, 'Bimbingan belum tercatat', 'Dosen wali perlu meninjau progres mahasiswa demo', false),
+       ($1, 16, 'Perlu tindak lanjut akademik', 'Prodi perlu meninjau progres mahasiswa demo', false)`,
+      [demoStudentNim]
     );
   }
 

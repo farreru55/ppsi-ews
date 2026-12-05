@@ -37,7 +37,7 @@ class StudentsController {
             const page = parseInt(req.query.page || '1', 10);
             const limit = parseInt(req.query.limit || '50', 10);
             const offset = (page - 1) * limit;
-            const data = await students_service_1.StudentsService.getAdviseesAtRisk(req.user.nidn, {
+            const data = await students_service_1.StudentsService.getAdviseesAtRisk(req.user.nidn, 'DOSEN_WALI', {
                 status,
                 angkatan,
                 limit,
@@ -82,7 +82,7 @@ class StudentsController {
                 (0, response_util_1.sendError)(res, 'Pencatatan konseling hanya dapat dilakukan oleh dosen dengan NIDN valid', 403, 'FORBIDDEN');
                 return;
             }
-            const created = await counseling_service_1.CounselingService.createCounseling(nim, req.user.nidn, { tglKonseling, target, catatan, tindakLanjut }, req.user.userId);
+            const created = await counseling_service_1.CounselingService.createCounseling(nim, req.user.nidn, { tglKonseling, target, catatan, tindakLanjut }, req.user.userId, 'AKADEMIK');
             (0, response_util_1.sendSuccess)(res, created, 'Hasil konseling berhasil dicatat', 201);
         }
         catch (error) {
@@ -98,14 +98,16 @@ class StudentsController {
             }
             const nim = req.query.nim;
             let nidn;
-            if (user.roles.includes('DOSEN_WALI') || user.roles.includes('DOSBING_TA')) {
+            let jenisKonseling;
+            if (user.roles.includes('DOSEN_WALI')) {
                 if (!user.nidn) {
                     (0, response_util_1.sendError)(res, 'Akun dosen tidak terhubung dengan NIDN yang valid', 403, 'FORBIDDEN');
                     return;
                 }
                 nidn = user.nidn;
+                jenisKonseling = 'AKADEMIK';
             }
-            const logs = await counseling_service_1.CounselingService.getCounselingLogs(nim, nidn);
+            const logs = await counseling_service_1.CounselingService.getCounselingLogs(nim, nidn, jenisKonseling);
             (0, response_util_1.sendSuccess)(res, logs, 'Daftar riwayat konseling berhasil diambil');
         }
         catch (error) {

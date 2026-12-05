@@ -142,13 +142,12 @@ class AnalyticsService {
             timestamp: new Date().toISOString(),
         };
     }
-    static async exportReport(format, prodiId) {
-        const data = await this.getKtwAnalytics(prodiId);
+    static async exportReport(prodiId) {
+        const summary = await this.getKtwAnalytics(prodiId);
         return {
-            format,
             generatedAt: new Date().toISOString(),
             reportTitle: 'Laporan Eksekutif Kesehatan KTW & Analisis Bottleneck EWS',
-            summary: data,
+            summary,
         };
     }
 }

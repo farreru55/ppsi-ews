@@ -87,7 +87,7 @@ const runAllTests = async () => {
         const loginDoswal = await request({
             method: 'POST',
             path: '/api/v1/auth/login',
-            body: { username: 'doswal.bagus', password: 'password123' },
+            body: { username: 'doswal', password: 'password123' },
         });
         assert('2b. Login Dosen Wali berhasil (200)', loginDoswal.status === 200);
         const doswalToken = loginDoswal.body.data?.accessToken;
@@ -98,13 +98,20 @@ const runAllTests = async () => {
         });
         assert('2c. Login Kaprodi berhasil (200)', loginKaprodi.status === 200);
         const kaprodiToken = loginKaprodi.body.data?.accessToken;
-        const loginAdmin = await request({
+        const loginDosbing = await request({
             method: 'POST',
             path: '/api/v1/auth/login',
-            body: { username: 'admin', password: 'password123' },
+            body: { username: 'dosbing', password: 'password123' },
         });
-        assert('2d. Login Admin berhasil (200)', loginAdmin.status === 200);
-        const adminToken = loginAdmin.body.data?.accessToken;
+        assert('2c. Login Dosen Pembimbing berhasil (200)', loginDosbing.status === 200);
+        const dosbingToken = loginDosbing.body.data?.accessToken;
+        const loginSekpim = await request({
+            method: 'POST',
+            path: '/api/v1/auth/login',
+            body: { username: 'sekpim', password: 'password123' },
+        });
+        assert('2d. Login Sekretaris Pimpinan berhasil (200)', loginSekpim.status === 200);
+        const sekpimToken = loginSekpim.body.data?.accessToken;
         // 2e. Login gagal dan Rate Limit Lock 15 menit
         const wrongLogin = await request({
             method: 'POST',
@@ -158,26 +165,32 @@ const runAllTests = async () => {
             token: doswalToken,
         });
         assert('4d. Dosen Wali mengakses mahasiswa non-bimbingan ditolak 403 (BRL-13)', doswalOtherAdvisee.status === 403);
+        const dosbingStudents = await request({
+            method: 'GET',
+            path: '/api/v1/dosbing/mahasiswa',
+            token: dosbingToken,
+        });
+        assert('4e. Dosen Pembimbing hanya mengambil mahasiswa bimbingan TA aktif', dosbingStudents.status === 200 && dosbingStudents.body.data.length > 0);
         // 5. Verifikasi Business Rules Risk Engine
         // 5a. BRL-04: Override Red Alert
         const redStudent = await request({
             method: 'GET',
             path: '/api/v1/students/24410100007/risk',
-            token: adminToken,
+            token: sekpimToken,
         });
         assert('5a. BRL-04 Override Red Alert (TA >= 2 sem & SSKM < ambang -> MERAH)', redStudent.body.data.latestRisk.status === 'MERAH' && redStudent.body.data.latestRisk.override_red === true);
         // 5b. BRL-09: Sisa masa studi <= 2 semester minimal Kuning
         const farrelRisk = await request({
             method: 'GET',
             path: '/api/v1/students/24410100016/risk',
-            token: adminToken,
+            token: sekpimToken,
         });
         assert('5b. BRL-09 Sisa masa studi <= 2 semester minimal KUNING', farrelRisk.body.data.latestRisk.status === 'KUNING');
         // 5c. BRL-08: Tunggakan UKT memblokir sidang minimal Kuning
         const rafiRisk = await request({
             method: 'GET',
             path: '/api/v1/students/24410100017/risk',
-            token: adminToken,
+            token: sekpimToken,
         });
         assert('5c. BRL-08 Tunggakan memblokir pendaftaran minimal KUNING', rafiRisk.body.data.latestRisk.status === 'KUNING');
         // 5d. BRL-14: Privasi Keuangan tanpa nominal Rupiah
@@ -261,39 +274,42 @@ const runAllTests = async () => {
             path: '/api/v1/reports/export?format=pdf',
             token: kaprodiToken,
         });
-        assert('10b. Ekspor laporan eksekutif PDF berhasil (200)', exportRes.status === 200 && exportRes.body.data.format === 'pdf');
-        // 11. Konfigurasi Rule (Admin)
+        assert('10b. Ekspor laporan eksekutif PDF berhasil (200)', exportRes.status === 200 &&
+            exportRes.headers['content-type']?.includes('application/pdf') === true &&
+            typeof exportRes.body === 'string' &&
+            exportRes.body.startsWith('%PDF-'));
+        // 11. Konfigurasi Rule (Sekretaris Pimpinan)
         const configRes = await request({
             method: 'GET',
             path: '/api/v1/config',
-            token: adminToken,
+            token: sekpimToken,
         });
-        assert('11a. Admin membaca konfigurasi parameter bobot & threshold (200)', configRes.status === 200 && configRes.body.data.length >= 15);
+        assert('11a. Sekretaris Pimpinan membaca konfigurasi parameter (200)', configRes.status === 200 && configRes.body.data.length >= 8);
         const updateConfigRes = await request({
             method: 'PUT',
             path: '/api/v1/config',
-            token: adminToken,
+            token: sekpimToken,
             body: {
                 parameter: 'BOBOT_TA',
                 nilai: 40.0,
             },
         });
-        assert('11b. Admin memperbarui konfigurasi parameter berhasil (200)', updateConfigRes.status === 200);
-        // 12. Trigger Manual Scan (Admin)
+        assert('11b. Sekretaris Pimpinan memperbarui konfigurasi parameter berhasil (200)', updateConfigRes.status === 200);
+        // 12. Trigger Manual Scan (Sekretaris Pimpinan)
         const scanTriggerRes = await request({
             method: 'POST',
             path: '/api/v1/scans',
-            token: adminToken,
+            token: sekpimToken,
             body: { jenis: 'ULANG' },
         });
-        assert('12. Admin memicu pemindaian manual batch scan (202 Accepted)', scanTriggerRes.status === 202);
-        // 13. Audit Log (Admin)
+        assert('12. Sekretaris Pimpinan memicu pemindaian manual batch scan (202 Accepted)', scanTriggerRes.status === 202);
+        // 13. Audit Log (Sekretaris Pimpinan)
         const auditRes = await request({
             method: 'GET',
             path: '/api/v1/audit-logs?limit=10',
-            token: adminToken,
+            token: sekpimToken,
         });
-        assert('13. Admin membaca Audit Log append-only dengan paginasi (200)', auditRes.status === 200 && auditRes.body.data.length > 0);
+        assert('13. Sekretaris Pimpinan membaca Audit Log append-only (200)', auditRes.status === 200 && auditRes.body.data.length > 0);
         // 14. Integrasi Smart University
         const aggregateRes = await request({
             method: 'GET',

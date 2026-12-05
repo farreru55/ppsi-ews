@@ -19,6 +19,8 @@ const config_routes_1 = __importDefault(require("./modules/configuration/config.
 const scan_routes_1 = __importDefault(require("./modules/scans/scan.routes"));
 const audit_routes_1 = __importDefault(require("./modules/audit/audit.routes"));
 const integration_routes_1 = __importDefault(require("./modules/integration/integration.routes"));
+const doswal_routes_1 = __importDefault(require("./modules/doswal/doswal.routes"));
+const dosbing_routes_1 = __importDefault(require("./modules/dosbing/dosbing.routes"));
 const analytics_controller_1 = require("./modules/analytics/analytics.controller");
 const auth_middleware_1 = require("./middlewares/auth.middleware");
 const role_middleware_1 = require("./middlewares/role.middleware");
@@ -60,13 +62,15 @@ const createApp = () => {
     apiV1.use('/scans', scan_routes_1.default);
     apiV1.use('/audit-logs', audit_routes_1.default);
     apiV1.use('/integration', integration_routes_1.default);
+    apiV1.use('/doswal', doswal_routes_1.default);
+    apiV1.use('/dosbing', dosbing_routes_1.default);
     // Alias endpoint sesuai Tabel 3 SDD: /api/v1/advisees -> students/advisees
     apiV1.use('/advisees', (req, res, next) => {
         req.url = '/advisees' + (req.url === '/' ? '' : req.url);
         (0, students_routes_1.default)(req, res, next);
     });
     // Alias endpoint laporan: /api/v1/reports/export
-    apiV1.get('/reports/export', auth_middleware_1.authenticate, (0, role_middleware_1.requireRoles)('KAPRODI', 'ADMIN'), analytics_controller_1.AnalyticsController.exportReport);
+    apiV1.get('/reports/export', auth_middleware_1.authenticate, (0, role_middleware_1.requireRoles)('KAPRODI', 'SEKRETARIS_PIMPINAN'), analytics_controller_1.AnalyticsController.exportReport);
     app.use('/api/v1', apiV1);
     // 5. 404 Handler
     app.use((req, res) => {

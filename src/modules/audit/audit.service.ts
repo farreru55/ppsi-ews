@@ -5,7 +5,7 @@ export class AuditService {
     const res = await query(
       `SELECT audit_id, username, kategori, aktivitas, kanal, status, badge_type, waktu
        FROM audit_log
-       ORDER BY waktu DESC
+       ORDER BY audit_id DESC
        LIMIT $1 OFFSET $2`,
       [limit, offset]
     );

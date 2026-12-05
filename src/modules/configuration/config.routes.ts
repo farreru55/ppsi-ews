@@ -5,7 +5,7 @@ import { requireRoles } from '../../middlewares/role.middleware';
 
 const router = Router();
 
-router.get('/', authenticate, requireRoles('ADMIN', 'KAPRODI'), ConfigController.getConfig);
-router.put('/', authenticate, requireRoles('ADMIN'), ConfigController.updateConfig);
+router.get('/', authenticate, requireRoles('SEKRETARIS_PIMPINAN', 'KAPRODI'), ConfigController.getConfig);
+router.put('/', authenticate, requireRoles('SEKRETARIS_PIMPINAN'), ConfigController.updateConfig);
 
 export default router;

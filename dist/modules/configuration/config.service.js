@@ -16,10 +16,10 @@ class ConfigService {
         }
         await (0, logger_util_1.recordAuditLog)({
             userId,
-            username: 'admin',
+            username: 'SEKRETARIS_PIMPINAN',
             kategori: 'Konfigurasi',
             aktivitas: `Konfigurasi parameter EWS diperbarui (${rules.length} parameter)`,
-            kanal: 'Admin Panel',
+            kanal: 'Panel Sekretaris Pimpinan',
             status: 'Tercatat',
             badgeType: 'success',
         });

@@ -115,7 +115,7 @@ export class RiskService {
       userId,
       kategori: 'Pemindaian',
       aktivitas: `Pemindaian risiko (${jenis}) selesai • ${mhsRes.rows.length} mahasiswa diproses`,
-      kanal: userId ? 'Admin Panel' : 'Scheduler',
+      kanal: userId ? 'Panel Sekretaris Pimpinan' : 'Scheduler',
       status: 'Berhasil',
       badgeType: 'success',
     });

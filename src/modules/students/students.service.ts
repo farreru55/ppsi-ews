@@ -165,12 +165,16 @@ export class StudentsService {
   /**
    * Mengambil daftar mahasiswa bimbingan untuk Dosen Wali / Dosbing TA.
    */
-  static async getAdviseesAtRisk(nidn: string, filters: { status?: string; angkatan?: number; limit?: number; offset?: number }) {
+  static async getAdviseesAtRisk(
+    nidn: string,
+    jenis: 'DOSEN_WALI' | 'DOSBING_TA',
+    filters: { status?: string; angkatan?: number; limit?: number; offset?: number }
+  ) {
     const limit = filters.limit || 50;
     const offset = filters.offset || 0;
 
-    let whereSql = `WHERE rb.nidn = $1 AND rb.is_aktif = true AND m.status_aktif = true`;
-    const params: any[] = [nidn];
+    let whereSql = `WHERE rb.nidn = $1 AND rb.jenis = $2 AND rb.is_aktif = true AND m.status_aktif = true`;
+    const params: any[] = [nidn, jenis];
 
     if (filters.status) {
       params.push(filters.status);

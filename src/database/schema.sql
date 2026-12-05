@@ -3,11 +3,8 @@
 -- Schema Database Baru - 100% Selaras dengan Frontend & Proses Bisnis EWS
 -- ============================================================================
 
-DROP SCHEMA public CASCADE;
-CREATE SCHEMA public;
-
 -- 1. Program Studi
-CREATE TABLE program_studi (
+CREATE TABLE IF NOT EXISTS program_studi (
   prodi_id SERIAL PRIMARY KEY,
   kode_prodi VARCHAR(10) UNIQUE NOT NULL,
   nama_prodi VARCHAR(100) NOT NULL,
@@ -15,13 +12,15 @@ CREATE TABLE program_studi (
 );
 
 -- 2. Roles
-CREATE TABLE roles (
+CREATE TABLE IF NOT EXISTS roles (
   role_id SMALLSERIAL PRIMARY KEY,
-  nama_role VARCHAR(30) UNIQUE NOT NULL CHECK (nama_role IN ('MAHASISWA', 'DOSEN_WALI', 'DOSBING_TA', 'KAPRODI', 'KOORD_TA', 'ADMIN'))
+  nama_role VARCHAR(30) UNIQUE NOT NULL
 );
 
+ALTER TABLE roles DROP CONSTRAINT IF EXISTS roles_nama_role_check;
+
 -- 3. Mahasiswa
-CREATE TABLE mahasiswa (
+CREATE TABLE IF NOT EXISTS mahasiswa (
   nim VARCHAR(15) PRIMARY KEY,
   nama VARCHAR(100) NOT NULL,
   prodi_id INTEGER NOT NULL REFERENCES program_studi(prodi_id),
@@ -44,7 +43,7 @@ CREATE TABLE mahasiswa (
 );
 
 -- 4. Dosen
-CREATE TABLE dosen (
+CREATE TABLE IF NOT EXISTS dosen (
   nidn VARCHAR(20) PRIMARY KEY,
   nama VARCHAR(100) NOT NULL,
   prodi_id INTEGER NOT NULL REFERENCES program_studi(prodi_id),
@@ -53,7 +52,7 @@ CREATE TABLE dosen (
 );
 
 -- 5. Users
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
   user_id BIGSERIAL PRIMARY KEY,
   username VARCHAR(50) UNIQUE NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
@@ -66,14 +65,46 @@ CREATE TABLE users (
 );
 
 -- 6. User Roles
-CREATE TABLE user_roles (
+CREATE TABLE IF NOT EXISTS user_roles (
   user_id BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
   role_id SMALLINT NOT NULL REFERENCES roles(role_id) ON DELETE CASCADE,
   PRIMARY KEY (user_id, role_id)
 );
 
+DO $$
+DECLARE
+  old_role_id SMALLINT;
+  replacement_role_id SMALLINT;
+BEGIN
+  SELECT role_id INTO old_role_id FROM roles WHERE nama_role = 'ADMIN';
+  SELECT role_id INTO replacement_role_id FROM roles WHERE nama_role = 'SEKRETARIS_PIMPINAN';
+  IF old_role_id IS NOT NULL AND replacement_role_id IS NOT NULL THEN
+    INSERT INTO user_roles (user_id, role_id)
+    SELECT user_id, replacement_role_id FROM user_roles WHERE role_id = old_role_id
+    ON CONFLICT DO NOTHING;
+    DELETE FROM user_roles WHERE role_id = old_role_id;
+    DELETE FROM roles WHERE role_id = old_role_id;
+  ELSIF old_role_id IS NOT NULL THEN
+    UPDATE roles SET nama_role = 'SEKRETARIS_PIMPINAN' WHERE role_id = old_role_id;
+  END IF;
+
+  SELECT role_id INTO old_role_id FROM roles WHERE nama_role = 'KOORD_TA';
+  SELECT role_id INTO replacement_role_id FROM roles WHERE nama_role = 'KAPRODI';
+  IF old_role_id IS NOT NULL AND replacement_role_id IS NOT NULL THEN
+    INSERT INTO user_roles (user_id, role_id)
+    SELECT user_id, replacement_role_id FROM user_roles WHERE role_id = old_role_id
+    ON CONFLICT DO NOTHING;
+    DELETE FROM user_roles WHERE role_id = old_role_id;
+    DELETE FROM roles WHERE role_id = old_role_id;
+  ELSIF old_role_id IS NOT NULL THEN
+    UPDATE roles SET nama_role = 'KAPRODI' WHERE role_id = old_role_id;
+  END IF;
+END $$;
+ALTER TABLE roles ADD CONSTRAINT roles_nama_role_check
+  CHECK (nama_role IN ('MAHASISWA', 'DOSEN_WALI', 'DOSBING_TA', 'KAPRODI', 'SEKRETARIS_PIMPINAN'));
+
 -- 7. Relasi Bimbingan
-CREATE TABLE relasi_bimbingan (
+CREATE TABLE IF NOT EXISTS relasi_bimbingan (
   relasi_id BIGSERIAL PRIMARY KEY,
   nim VARCHAR(15) NOT NULL REFERENCES mahasiswa(nim),
   nidn VARCHAR(20) NOT NULL REFERENCES dosen(nidn),
@@ -81,8 +112,18 @@ CREATE TABLE relasi_bimbingan (
   is_aktif BOOLEAN NOT NULL DEFAULT TRUE
 );
 
+WITH duplicate_active_relations AS (
+  SELECT relasi_id,
+         ROW_NUMBER() OVER (PARTITION BY nim, nidn, jenis ORDER BY relasi_id) AS row_number
+  FROM relasi_bimbingan
+  WHERE is_aktif = TRUE
+)
+DELETE FROM relasi_bimbingan rb
+USING duplicate_active_relations duplicate
+WHERE rb.relasi_id = duplicate.relasi_id AND duplicate.row_number > 1;
+
 -- 8. Tugas Akhir
-CREATE TABLE tugas_akhir (
+CREATE TABLE IF NOT EXISTS tugas_akhir (
   ta_id BIGSERIAL PRIMARY KEY,
   nim VARCHAR(15) UNIQUE NOT NULL REFERENCES mahasiswa(nim),
   judul VARCHAR(255) NOT NULL,
@@ -93,7 +134,7 @@ CREATE TABLE tugas_akhir (
 );
 
 -- 9. TA Milestone (6 tahap sesuai frontend: Proposal, Sempro, Bimbingan, Semhas, Sidang, Yudisium)
-CREATE TABLE ta_milestone (
+CREATE TABLE IF NOT EXISTS ta_milestone (
   milestone_id BIGSERIAL PRIMARY KEY,
   ta_id BIGINT NOT NULL REFERENCES tugas_akhir(ta_id) ON DELETE CASCADE,
   urutan SMALLINT NOT NULL,
@@ -105,7 +146,7 @@ CREATE TABLE ta_milestone (
 );
 
 -- 10. Scan Run
-CREATE TABLE scan_run (
+CREATE TABLE IF NOT EXISTS scan_run (
   scan_id BIGSERIAL PRIMARY KEY,
   jenis VARCHAR(15) NOT NULL DEFAULT 'MANUAL' CHECK (jenis IN ('TENGAH', 'AKHIR', 'ULANG', 'MANUAL')),
   waktu_mulai TIMESTAMP NOT NULL DEFAULT NOW(),
@@ -115,7 +156,7 @@ CREATE TABLE scan_run (
 );
 
 -- 11. Risk Score
-CREATE TABLE risk_score (
+CREATE TABLE IF NOT EXISTS risk_score (
   risk_id BIGSERIAL PRIMARY KEY,
   scan_id BIGINT NOT NULL REFERENCES scan_run(scan_id),
   nim VARCHAR(15) NOT NULL REFERENCES mahasiswa(nim),
@@ -133,7 +174,7 @@ CREATE TABLE risk_score (
 );
 
 -- 12. Action Plan
-CREATE TABLE action_plan (
+CREATE TABLE IF NOT EXISTS action_plan (
   plan_id BIGSERIAL PRIMARY KEY,
   nim VARCHAR(15) NOT NULL REFERENCES mahasiswa(nim),
   judul VARCHAR(150) NOT NULL,
@@ -145,7 +186,7 @@ CREATE TABLE action_plan (
 );
 
 -- 13. Counseling Log
-CREATE TABLE counseling_log (
+CREATE TABLE IF NOT EXISTS counseling_log (
   konseling_id BIGSERIAL PRIMARY KEY,
   nim VARCHAR(15) NOT NULL REFERENCES mahasiswa(nim),
   nidn VARCHAR(20) NOT NULL REFERENCES dosen(nidn),
@@ -153,11 +194,33 @@ CREATE TABLE counseling_log (
   target DATE,
   kendala TEXT NOT NULL,
   rekomendasi TEXT NOT NULL,
+  jenis_konseling VARCHAR(20) NOT NULL DEFAULT 'AKADEMIK' CHECK (jenis_konseling IN ('AKADEMIK', 'TA')),
   created_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE counseling_log
+  ADD COLUMN IF NOT EXISTS jenis_konseling VARCHAR(20) NOT NULL DEFAULT 'AKADEMIK';
+ALTER TABLE counseling_log DROP CONSTRAINT IF EXISTS counseling_log_jenis_konseling_check;
+ALTER TABLE counseling_log ADD CONSTRAINT counseling_log_jenis_konseling_check
+  CHECK (jenis_konseling IN ('AKADEMIK', 'TA'));
+
+CREATE TABLE IF NOT EXISTS bimbingan_log (
+  bimbingan_id BIGSERIAL PRIMARY KEY,
+  ta_id BIGINT NOT NULL REFERENCES tugas_akhir(ta_id),
+  nidn VARCHAR(20) NOT NULL REFERENCES dosen(nidn),
+  tgl_bimbingan DATE NOT NULL,
+  topik VARCHAR(255) NOT NULL,
+  catatan TEXT,
+  milestone_diperbarui BOOLEAN,
+  tahap_milestone VARCHAR(30),
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+ALTER TABLE bimbingan_log
+  ADD COLUMN IF NOT EXISTS milestone_diperbarui BOOLEAN,
+  ADD COLUMN IF NOT EXISTS tahap_milestone VARCHAR(30);
+
 -- 14. Escalations
-CREATE TABLE escalations (
+CREATE TABLE IF NOT EXISTS escalations (
   esc_id BIGSERIAL PRIMARY KEY,
   nim VARCHAR(15) NOT NULL REFERENCES mahasiswa(nim),
   hari INTEGER NOT NULL DEFAULT 0,
@@ -170,7 +233,7 @@ CREATE TABLE escalations (
 );
 
 -- 15. Config Rule
-CREATE TABLE config_rule (
+CREATE TABLE IF NOT EXISTS config_rule (
   config_id SERIAL PRIMARY KEY,
   parameter VARCHAR(50) UNIQUE NOT NULL,
   nilai NUMERIC(8,2) NOT NULL,
@@ -178,7 +241,7 @@ CREATE TABLE config_rule (
 );
 
 -- 16. Audit Log
-CREATE TABLE audit_log (
+CREATE TABLE IF NOT EXISTS audit_log (
   audit_id BIGSERIAL PRIMARY KEY,
   user_id BIGINT REFERENCES users(user_id),
   username VARCHAR(50) DEFAULT 'Sistem',
@@ -190,6 +253,33 @@ CREATE TABLE audit_log (
   waktu TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_risk_nim_tgl ON risk_score (nim, tgl_hitung DESC);
-CREATE INDEX idx_relasi_nidn ON relasi_bimbingan (nidn) WHERE is_aktif = TRUE;
-CREATE INDEX idx_audit_waktu ON audit_log (waktu DESC);
+CREATE INDEX IF NOT EXISTS idx_risk_nim_tgl ON risk_score (nim, tgl_hitung DESC);
+CREATE INDEX IF NOT EXISTS idx_relasi_nidn ON relasi_bimbingan (nidn) WHERE is_aktif = TRUE;
+CREATE INDEX IF NOT EXISTS idx_relasi_nidn_jenis ON relasi_bimbingan (nidn, jenis, nim) WHERE is_aktif = TRUE;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_relasi_bimbingan_active_unique
+  ON relasi_bimbingan (nim, nidn, jenis) WHERE is_aktif = TRUE;
+CREATE INDEX IF NOT EXISTS idx_counseling_nidn_tanggal ON counseling_log (nidn, tanggal DESC);
+CREATE INDEX IF NOT EXISTS idx_bimbingan_ta_tanggal ON bimbingan_log (ta_id, tgl_bimbingan DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_waktu ON audit_log (waktu DESC);
+
+CREATE OR REPLACE FUNCTION prevent_ews_log_mutation()
+RETURNS TRIGGER AS $$
+BEGIN
+  RAISE EXCEPTION '% is append-only', TG_TABLE_NAME;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS counseling_log_append_only ON counseling_log;
+CREATE TRIGGER counseling_log_append_only
+  BEFORE UPDATE OR DELETE ON counseling_log
+  FOR EACH ROW EXECUTE FUNCTION prevent_ews_log_mutation();
+
+DROP TRIGGER IF EXISTS bimbingan_log_append_only ON bimbingan_log;
+CREATE TRIGGER bimbingan_log_append_only
+  BEFORE UPDATE OR DELETE ON bimbingan_log
+  FOR EACH ROW EXECUTE FUNCTION prevent_ews_log_mutation();
+
+DROP TRIGGER IF EXISTS audit_log_append_only ON audit_log;
+CREATE TRIGGER audit_log_append_only
+  BEFORE UPDATE OR DELETE ON audit_log
+  FOR EACH ROW EXECUTE FUNCTION prevent_ews_log_mutation();

@@ -39,7 +39,7 @@ export class StudentsController {
       const limit = parseInt((req.query.limit as string) || '50', 10);
       const offset = (page - 1) * limit;
 
-      const data = await StudentsService.getAdviseesAtRisk(req.user.nidn, {
+      const data = await StudentsService.getAdviseesAtRisk(req.user.nidn, 'DOSEN_WALI', {
         status,
         angkatan,
         limit,
@@ -91,7 +91,8 @@ export class StudentsController {
         nim,
         req.user.nidn,
         { tglKonseling, target, catatan, tindakLanjut },
-        req.user.userId
+        req.user.userId,
+        'AKADEMIK'
       );
 
       sendSuccess(res, created, 'Hasil konseling berhasil dicatat', 201);
@@ -110,16 +111,18 @@ export class StudentsController {
 
       const nim = req.query.nim as string | undefined;
       let nidn: string | undefined;
+      let jenisKonseling: 'AKADEMIK' | 'TA' | undefined;
 
-      if (user.roles.includes('DOSEN_WALI') || user.roles.includes('DOSBING_TA')) {
+      if (user.roles.includes('DOSEN_WALI')) {
         if (!user.nidn) {
           sendError(res, 'Akun dosen tidak terhubung dengan NIDN yang valid', 403, 'FORBIDDEN');
           return;
         }
         nidn = user.nidn;
+        jenisKonseling = 'AKADEMIK';
       }
 
-      const logs = await CounselingService.getCounselingLogs(nim, nidn);
+      const logs = await CounselingService.getCounselingLogs(nim, nidn, jenisKonseling);
       sendSuccess(res, logs, 'Daftar riwayat konseling berhasil diambil');
     } catch (error) {
       next(error);

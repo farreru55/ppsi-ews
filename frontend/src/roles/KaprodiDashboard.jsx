@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ShieldCheck, TrendingUp, BookOpen, CheckCircle2, LogOut, Search, Bell,
   Eye, EyeOff, ArrowRight, Clock, AlertTriangle, Users, FileText, Sliders,
@@ -9,6 +9,7 @@ import {
   ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area, XAxis, YAxis,
   Tooltip, CartesianGrid, RadialBarChart, RadialBar, PolarAngleAxis
 } from 'recharts';
+import { api } from '../api';
 
 export default function KaprodiDashboard({
   statusDistribution,
@@ -22,6 +23,7 @@ export default function KaprodiDashboard({
   setEscalationNote,
   showToastMessage,
 }) {
+  const [isExportingReport, setIsExportingReport] = useState(false);
   const activeStudentCount = Number(ktwSummary?.total || 0);
   const ktwRate = Number(ktwSummary?.rasioKtw || 0);
   const formattedKtwRate = ktwRate.toLocaleString('id-ID', { maximumFractionDigits: 1 });
@@ -44,6 +46,26 @@ export default function KaprodiDashboard({
     ? 'Kasus Red Alert melewati ambang eskalasi'
     : `Kasus Red Alert melewati M = ${escalationMThreshold} hari`;
 
+  const handleExportReport = async () => {
+    setIsExportingReport(true);
+    try {
+      const file = await api.downloadKtwReport();
+      const url = URL.createObjectURL(file);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `laporan-ktw-${new Date().toISOString().slice(0, 10)}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToastMessage('Laporan KTW berhasil diunduh.');
+    } catch (error) {
+      showToastMessage(error.message || 'Gagal mengekspor laporan KTW.', 'error');
+    } finally {
+      setIsExportingReport(false);
+    }
+  };
+
   return (
     <>
               <div id="sec-health" className="flex flex-wrap items-end justify-between gap-4 scroll-mt-24">
@@ -62,11 +84,12 @@ export default function KaprodiDashboard({
                 <div className="flex items-center gap-2.5">
                   <button
                     type="button"
-                    onClick={() => showToastMessage('Laporan agregat KTW berhasil diekspor ke PDF/Excel.')}
-                    className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl shadow-2xs transition cursor-pointer"
+                    onClick={handleExportReport}
+                    disabled={isExportingReport}
+                    className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl shadow-2xs transition cursor-pointer disabled:opacity-50"
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    Ekspor Laporan
+                    <Download className={`w-3.5 h-3.5 ${isExportingReport ? 'animate-pulse' : ''}`} />
+                    {isExportingReport ? 'Membuat laporan...' : 'Ekspor Laporan PDF'}
                   </button>
                   <span className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-600 bg-white border border-slate-200/80 rounded-xl">
                     <Clock className="w-3.5 h-3.5 text-slate-400" />

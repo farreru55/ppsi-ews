@@ -69,7 +69,7 @@ class StudentsService {
                 skor: skorAkad,
                 level: getLevel(skorAkad),
                 warna: getColor(skorAkad),
-                detail: `IPK ${m.ipk} | Presensi min. ${m.presensi_terendah}% | TOEFL ${m.skor_toefl ?? '-'}`,
+                detail: `IPK ${m.ipk} | Presensi ${m.presensi_terendah}% / 75% minimal | TOEFL ${m.skor_toefl ?? '-'}`,
             },
             {
                 id: 'sskm',
@@ -146,11 +146,11 @@ class StudentsService {
     /**
      * Mengambil daftar mahasiswa bimbingan untuk Dosen Wali / Dosbing TA.
      */
-    static async getAdviseesAtRisk(nidn, filters) {
+    static async getAdviseesAtRisk(nidn, jenis, filters) {
         const limit = filters.limit || 50;
         const offset = filters.offset || 0;
-        let whereSql = `WHERE rb.nidn = $1 AND rb.is_aktif = true AND m.status_aktif = true`;
-        const params = [nidn];
+        let whereSql = `WHERE rb.nidn = $1 AND rb.jenis = $2 AND rb.is_aktif = true AND m.status_aktif = true`;
+        const params = [nidn, jenis];
         if (filters.status) {
             params.push(filters.status);
             whereSql += ` AND r.status = $${params.length}`;

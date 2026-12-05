@@ -1,9 +1,10 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import MahasiswaDashboard from './roles/MahasiswaDashboard';
 import DosenDashboard from './roles/DosenDashboard';
 import KaprodiDashboard from './roles/KaprodiDashboard';
 import AdminDashboard from './roles/AdminDashboard';
-import { api, clearTokens } from './api';
+import DosbingDashboard from './roles/DosbingDashboard';
+import { api, clearTokens, getAccessToken } from './api';
 import {
   ShieldCheck,
   TrendingUp,
@@ -88,12 +89,29 @@ const EMPTY_STUDENT_DATA = {
   actionPlans: []
 };
 
+const ROLE_HOME_PATHS = {
+  MAHASISWA: '/mahasiswa',
+  DOSEN_WALI: '/dosen-wali',
+  DOSBING_TA: '/dosen-pembimbing',
+  KAPRODI: '/kaprodi',
+  SEKRETARIS_PIMPINAN: '/sekretaris-pimpinan',
+};
+
+const ROLE_INITIAL_NAV = {
+  MAHASISWA: 'status',
+  DOSEN_WALI: 'matriks',
+  DOSBING_TA: 'bimbingan',
+  KAPRODI: 'health',
+  SEKRETARIS_PIMPINAN: 'config',
+};
+
 // ============================================================================
 // KOMPONEN UTAMA APLIKASI
 // ============================================================================
 export default function App() {
   // Auth & RBAC State
   const [currentUser, setCurrentUser] = useState(null);
+  const [isRestoringSession, setIsRestoringSession] = useState(() => Boolean(getAccessToken()));
   const [loginInput, setLoginInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -164,9 +182,9 @@ export default function App() {
   // ============================================================================
   // HANDLERS: AUTENTIKASI (PR-01)
   // ============================================================================
-  const mapBackendUser = (user) => {
-    const roles = user?.roles || [];
-    const name = user?.nama || user?.username || 'Pengguna';
+  const mapBackendUser = useCallback((user, tokenRoles = user?.roles || []) => {
+    const roles = tokenRoles;
+    const name = user?.fullName || user?.nama || user?.username || 'Pengguna';
     const initials = name
       .split(' ')
       .filter(Boolean)
@@ -174,32 +192,42 @@ export default function App() {
       .map((s) => s[0].toUpperCase())
       .join('') || 'EW';
 
-    if (roles.includes('ADMIN')) {
+    if (roles.includes('SEKRETARIS_PIMPINAN')) {
       return {
-        role: 'ADMIN',
-        roleLabel: 'Administrator & Pimpinan',
+        role: 'SEKRETARIS_PIMPINAN',
+        roleLabel: 'Sekretaris Pimpinan',
         name,
-        subtitle: 'Administrator Sistem',
+        subtitle: 'Sekretaris Pimpinan',
         initials,
         raw: user,
       };
     }
-    if (roles.includes('KAPRODI') || roles.includes('KOORD_TA')) {
+    if (roles.includes('KAPRODI')) {
       return {
         role: 'KAPRODI',
         roleLabel: 'Kaprodi & Koordinator TA',
         name,
-        subtitle: roles.includes('KAPRODI') ? 'Kaprodi • S1 SI' : 'Koordinator TA',
+        subtitle: 'Kaprodi • S1 SI',
         initials,
         raw: user,
       };
     }
-    if (roles.includes('DOSEN_WALI') || roles.includes('DOSBING_TA')) {
+    if (roles.includes('DOSEN_WALI')) {
       return {
-        role: 'DOSEN',
-        roleLabel: 'Dosen Wali & Dosbing',
+        role: 'DOSEN_WALI',
+        roleLabel: 'Dosen Wali',
         name,
-        subtitle: 'DPA & Dosbing TA',
+        subtitle: 'Dosen Wali',
+        initials,
+        raw: user,
+      };
+    }
+    if (roles.includes('DOSBING_TA')) {
+      return {
+        role: 'DOSBING_TA',
+        roleLabel: 'Dosen Pembimbing',
+        name,
+        subtitle: 'Dosen Pembimbing TA',
         initials,
         raw: user,
       };
@@ -212,7 +240,43 @@ export default function App() {
       initials,
       raw: user,
     };
-  };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const restoreSession = async () => {
+      if (!getAccessToken()) {
+        setIsRestoringSession(false);
+        return;
+      }
+
+      try {
+        const user = await api.me();
+        if (cancelled) return;
+
+        const mapped = mapBackendUser(user);
+        setCurrentUser(mapped);
+        setActiveNav(ROLE_INITIAL_NAV[mapped.role] || 'status');
+        window.history.replaceState({}, '', ROLE_HOME_PATHS[mapped.role] || '/');
+      } catch (err) {
+        if (cancelled) return;
+        if (err.status === 401) clearTokens();
+        setLoginError(
+          err.status === 401
+            ? 'Sesi login telah berakhir. Silakan masuk kembali.'
+            : 'Sesi tidak dapat dipulihkan. Periksa koneksi, lalu muat ulang halaman.'
+        );
+      } finally {
+        if (!cancelled) setIsRestoringSession(false);
+      }
+    };
+
+    restoreSession();
+    return () => {
+      cancelled = true;
+    };
+  }, [mapBackendUser]);
 
   useEffect(() => {
     if (!currentUser?.raw) return;
@@ -225,7 +289,7 @@ export default function App() {
             const activeMs = risk.milestones?.find((m) => m.status === 'AKTIF');
             if (activeMs) setSelectedMilestoneId(activeMs.id);
           }
-        } else if (currentUser.role === 'DOSEN') {
+        } else if (currentUser.role === 'DOSEN_WALI') {
           const [adviseesRaw, counselingRaw] = await Promise.all([
             api.getAdvisees().catch(() => []),
             api.getCounselingLogs().catch(() => []),
@@ -252,7 +316,7 @@ export default function App() {
             setAnalyticsUpdatedAt(analytics.timestamp);
           }
           setEscalations(Array.isArray(escalationsRaw) ? escalationsRaw : []);
-        } else if (currentUser.role === 'ADMIN') {
+        } else if (currentUser.role === 'SEKRETARIS_PIMPINAN') {
           const [configRaw, auditRaw] = await Promise.all([
             api.getConfig().catch(() => []),
             api.getAuditLogs(50).catch(() => []),
@@ -307,12 +371,25 @@ export default function App() {
     setLoginError('');
     try {
       const data = await api.login(username, password);
-      const mapped = mapBackendUser(data.user);
+      let tokenRoles = data.user?.roles || [];
+      const accessToken = getAccessToken();
+      if (accessToken) {
+        const encodedPayload = accessToken.split('.')[1];
+        if (encodedPayload) {
+          try {
+            const base64Payload = encodedPayload.replace(/-/g, '+').replace(/_/g, '/');
+            const payload = JSON.parse(atob(base64Payload.padEnd(Math.ceil(base64Payload.length / 4) * 4, '=')));
+            if (Array.isArray(payload.roles)) tokenRoles = payload.roles;
+          } catch {
+            setLoginError('Token autentikasi tidak valid. Silakan coba masuk kembali.');
+            return;
+          }
+        }
+      }
+      const mapped = mapBackendUser(data.user, tokenRoles);
       setCurrentUser(mapped);
-      if (mapped.role === 'DOSEN') setActiveNav('matriks');
-      else if (mapped.role === 'KAPRODI') setActiveNav('health');
-      else if (mapped.role === 'ADMIN') setActiveNav('config');
-      else setActiveNav('status');
+      window.history.replaceState({}, '', ROLE_HOME_PATHS[mapped.role] || '/');
+      setActiveNav(ROLE_INITIAL_NAV[mapped.role] || 'status');
     } catch (err) {
       setLoginError(err.message || 'Login gagal. Pastikan server backend berjalan.');
     }
@@ -320,6 +397,7 @@ export default function App() {
 
   const handleLogout = () => {
     clearTokens();
+    window.history.replaceState({}, '', '/');
     setCurrentUser(null);
     setLoginInput('');
     setPasswordInput('');
@@ -384,13 +462,18 @@ export default function App() {
     }
 
     if (currentUser?.raw) {
-      try {
-        await api.createCounseling(counselingStudent.nim, {
-          tglKonseling: counselingForm.tanggal,
-          target: counselingForm.target,
-          catatan: counselingForm.kendala,
-          tindakLanjut: counselingForm.rekomendasi,
-        });
+    try {
+      const payload = {
+        tglKonseling: counselingForm.tanggal,
+        target: counselingForm.target,
+        catatan: counselingForm.kendala,
+        tindakLanjut: counselingForm.rekomendasi,
+      };
+      if (currentUser.role === 'DOSBING_TA') {
+        await api.createTaCounseling({ ...payload, nim: counselingStudent.nim });
+      } else {
+        await api.createCounseling(counselingStudent.nim, payload);
+      }
       } catch (err) {
         showToastMessage(err.message || 'Gagal menyimpan catatan konseling ke backend.', 'error');
         return;
@@ -456,7 +539,7 @@ export default function App() {
   };
 
   // ============================================================================
-  // HANDLERS: ADMINISTRATOR CONFIG & MANUAL SCAN (POST /scans, BRL-16)
+  // HANDLERS: SEKRETARIS PIMPINAN CONFIG & MANUAL SCAN (POST /scans, BRL-16)
   // ============================================================================
   const totalWeight = weights.ta + weights.akademik + weights.sskm + weights.keuangan;
 
@@ -499,25 +582,32 @@ export default function App() {
   const handleManualScan = async () => {
     if (isScanning) return;
     setIsScanning(true);
+    let scanCompleted = false;
     try {
-      let scannedCount = '1.248';
-      if (currentUser?.raw) {
-        const res = await api.triggerScan();
-        if (res?.jmlMahasiswa !== undefined) scannedCount = String(res.jmlMahasiswa);
+      const res = await api.triggerScan();
+      const scannedCount = res?.totalMahasiswa;
+      if (!Number.isInteger(scannedCount) || scannedCount < 0) {
+        throw new Error('Jumlah mahasiswa tidak tersedia dari hasil pemindaian.');
       }
-      const scanAudit = {
-        id: `AUD-${101 + auditLogs.length}`,
-        waktu: 'Hari ini • Baru saja',
-        kategori: 'Pemindaian',
-        aktivitas: `Manual scan selesai • ${scannedCount} mahasiswa dipindai`,
-        kanal: 'ADM-001 (Manual)',
-        status: 'Berhasil',
-        badgeType: 'success'
-      };
-      setAuditLogs([scanAudit, ...auditLogs]);
-      showToastMessage('Pemindaian manual (POST /scans) selesai dijalankan.');
+      scanCompleted = true;
+
+      const auditRaw = await api.getAuditLogs(50);
+      const auditList = Array.isArray(auditRaw) ? auditRaw : auditRaw?.data;
+      if (!Array.isArray(auditList)) {
+        throw new Error('Respons rekam jejak tidak valid.');
+      }
+
+      setAuditLogs(auditList);
+      showToastMessage(
+        `Pemindaian manual selesai: ${scannedCount.toLocaleString('id-ID')} mahasiswa dipindai.`
+      );
     } catch (err) {
-      showToastMessage(err.message || 'Gagal menjalankan pemindaian manual.', 'error');
+      showToastMessage(
+        scanCompleted
+          ? `Pemindaian berhasil, tetapi rekam jejak gagal diperbarui: ${err.message}`
+          : err.message || 'Gagal menjalankan pemindaian manual.',
+        'error'
+      );
     } finally {
       setIsScanning(false);
     }
@@ -526,6 +616,15 @@ export default function App() {
   // ============================================================================
   // VIEW 1: HALAMAN LOGIN (GAMBAR 4.3 SDD)
   // ============================================================================
+  if (isRestoringSession) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-rose-50/80 via-slate-50 to-slate-100 flex flex-col items-center justify-center p-4 font-sans text-slate-800">
+        <UndikaLogo size="lg" />
+        <p className="mt-5 text-sm text-slate-500">Memulihkan sesi login...</p>
+      </div>
+    );
+  }
+
   if (!currentUser) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-rose-50/80 via-slate-50 to-slate-100 flex flex-col items-center justify-center p-4 font-sans text-slate-800">
@@ -557,7 +656,7 @@ export default function App() {
                   required
                   value={loginInput}
                   onChange={(e) => setLoginInput(e.target.value)}
-                  placeholder="Masukkan username atau NIM Anda"
+                  placeholder="Contoh: mahasiswa, doswal, dosbing, dosbing2, kaprodi, sekpim"
                   className="w-full pl-10 pr-4 py-3 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#C8102E]/20 focus:border-[#C8102E] transition"
                 />
               </div>
@@ -638,16 +737,21 @@ export default function App() {
       { id: 'milestone', label: 'Milestone TA', icon: BookOpen, sectionId: 'sec-milestone' },
       { id: 'action', label: 'Action Plan', icon: CheckCircle2, sectionId: 'sec-action' }
     ],
-    DOSEN: [
+    DOSEN_WALI: [
       { id: 'matriks', label: 'Matriks & Tindak Lanjut', icon: Users, sectionId: 'sec-matriks' },
-      { id: 'riwayat-konseling', label: 'Riwayat Konseling', icon: FileText, sectionId: 'sec-konseling' }
+      { id: 'riwayat-konseling', label: 'Riwayat Konseling', icon: FileText, sectionId: 'sec-konseling' },
+      { id: 'laporan-konseling', label: 'Laporan Konseling', icon: FileText, sectionId: 'sec-laporan-konseling' }
+    ],
+    DOSBING_TA: [
+      { id: 'bimbingan', label: 'Mahasiswa Bimbingan TA', icon: BookOpen, sectionId: 'sec-dosbing' },
+      { id: 'bimbingan-history', label: 'Riwayat Bimbingan TA', icon: FileText, sectionId: 'sec-bimbingan-history' }
     ],
     KAPRODI: [
       { id: 'health', label: 'Health KTW', icon: TrendingUp, sectionId: 'sec-health' },
       { id: 'bottleneck', label: 'Bottleneck TA', icon: BookOpen, sectionId: 'sec-bottleneck' },
       { id: 'eskalasi', label: 'Antrean Eskalasi', icon: Bell, sectionId: 'sec-eskalasi' }
     ],
-    ADMIN: [
+    SEKRETARIS_PIMPINAN: [
       { id: 'config', label: 'Konfigurasi Aturan', icon: Sliders, sectionId: 'sec-config' },
       { id: 'audit', label: 'Health & Audit Log', icon: Activity, sectionId: 'sec-audit' }
     ]
@@ -795,7 +899,7 @@ export default function App() {
             />
           )}
 
-          {currentUser.role === 'DOSEN' && (
+          {currentUser.role === 'DOSEN_WALI' && (
             <DosenDashboard
               advisees={advisees}
               filteredAdvisees={filteredAdvisees}
@@ -808,6 +912,15 @@ export default function App() {
               setDrawerStudent={setDrawerStudent}
               setCounselingStudent={setCounselingStudent}
               counselingLogs={counselingLogs}
+              showToastMessage={showToastMessage}
+            />
+          )}
+
+          {currentUser.role === 'DOSBING_TA' && (
+            <DosbingDashboard
+              setDrawerStudent={setDrawerStudent}
+              setCounselingStudent={setCounselingStudent}
+              showToastMessage={showToastMessage}
             />
           )}
 
@@ -826,7 +939,7 @@ export default function App() {
             />
           )}
 
-          {currentUser.role === 'ADMIN' && (
+          {currentUser.role === 'SEKRETARIS_PIMPINAN' && (
             <AdminDashboard
               weights={weights}
               setWeights={setWeights}
@@ -987,9 +1100,11 @@ export default function App() {
             <div className="flex items-start justify-between gap-3 mb-5">
               <div>
                 <p className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
-                  COUNSELING FORM
+                  {currentUser.role === 'DOSBING_TA' ? 'COUNSELING FORM TA' : 'COUNSELING FORM AKADEMIK'}
                 </p>
-                <h3 className="text-xl font-bold text-slate-900 mt-0.5">Catat konseling akademik</h3>
+                <h3 className="text-xl font-bold text-slate-900 mt-0.5">
+                {currentUser.role === 'DOSBING_TA' ? 'Catat tindak lanjut konseling TA' : 'Catat konseling akademik'}
+                </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
                   {counselingStudent.nama} • {counselingStudent.nim}
                 </p>

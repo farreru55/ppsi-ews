@@ -55,19 +55,37 @@ async function refreshAccessToken() {
     const res = await fetch(`${API_BASE}/auth/refresh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: refreshToken }),
+      body: JSON.stringify({ refreshToken }),
     });
     if (!res.ok) return false;
     const json = await res.json();
     const newAccess = json?.data?.accessToken || json?.data?.access_token;
+    const newRefresh = json?.data?.refreshToken || json?.data?.refresh_token;
     if (newAccess) {
-      localStorage.setItem(TOKEN_KEY, newAccess);
+      setTokens(newAccess, newRefresh);
       return true;
     }
     return false;
   } catch {
     return false;
   }
+}
+
+async function downloadPdf(path, retry = true) {
+  const token = getAccessToken();
+  const response = await fetch(`${API_BASE}${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (response.status === 401 && retry && getRefreshToken()) {
+    const refreshed = await refreshAccessToken();
+    if (refreshed) return downloadPdf(path, false);
+    clearTokens();
+  }
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.message || `Request failed (${response.status})`);
+  }
+  return response.blob();
 }
 
 export const api = {
@@ -82,6 +100,18 @@ export const api = {
   me: () => request('/auth/me'),
   getMyRisk: () => request('/students/me/risk'),
   getAdvisees: (params = '') => request(`/advisees${params}`),
+  getDoswalReport: (year, quarter) =>
+    request(`/doswal/laporan-konseling?tahun=${year}&triwulan=${quarter}`),
+  downloadDoswalReport: (year, quarter) =>
+    downloadPdf(`/doswal/laporan-konseling/pdf?tahun=${year}&triwulan=${quarter}`),
+  downloadKtwReport: () => downloadPdf('/reports/export?format=pdf'),
+  getDosbingStudents: () => request('/dosbing/mahasiswa'),
+  getDosbingBimbinganHistory: () => request('/dosbing/bimbingan'),
+  createDosbingSession: (payload) =>
+    request('/dosbing/bimbingan', { method: 'POST', body: JSON.stringify(payload) }),
+  getDosbingHistory: (nim) => request(`/dosbing/bimbingan/${encodeURIComponent(nim)}`),
+  createTaCounseling: (payload) =>
+    request('/dosbing/counseling', { method: 'POST', body: JSON.stringify(payload) }),
   getCounselingLogs: () => request('/students/counseling'),
   getStudentRisk: (nim) => request(`/students/${encodeURIComponent(nim)}/risk`),
   getStudentMilestones: (nim) => request(`/students/${encodeURIComponent(nim)}/milestones`),
@@ -110,5 +140,6 @@ export const api = {
     }),
   triggerScan: () =>
     request('/scans', { method: 'POST' }),
-  getAuditLogs: (limit = 50) => request(`/audit-logs?limit=${limit}`),
+  getAuditLogs: (limit = 50) =>
+    request(`/audit-logs?limit=${limit}`, { cache: 'no-store' }),
 };

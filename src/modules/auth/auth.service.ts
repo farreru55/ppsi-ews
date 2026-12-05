@@ -17,8 +17,10 @@ export class AuthService {
        LEFT JOIN roles r ON ur.role_id = r.role_id
        LEFT JOIN mahasiswa m ON u.nim = m.nim
        LEFT JOIN dosen d ON u.nidn = d.nidn
-       WHERE u.username = $1
-       GROUP BY u.user_id, u.username, u.password_hash, u.nim, u.nidn, u.is_aktif, m.prodi_id, d.prodi_id, m.nama, d.nama`,
+       WHERE u.username = $1 OR u.nim = $1
+       GROUP BY u.user_id, u.username, u.password_hash, u.nim, u.nidn, u.is_aktif, m.prodi_id, d.prodi_id, m.nama, d.nama
+       ORDER BY CASE WHEN u.username = $1 THEN 0 ELSE 1 END
+       LIMIT 1`,
       [username]
     );
 
@@ -33,7 +35,7 @@ export class AuthService {
     const user = userResult.rows[0];
 
     if (!user.is_aktif) {
-      const error: any = new Error('Akun Anda dinonaktifkan, hubungi administrator');
+      const error: any = new Error('Akun Anda dinonaktifkan, hubungi Sekretaris Pimpinan');
       error.statusCode = 403;
       error.code = 'ACCOUNT_DISABLED';
       throw error;

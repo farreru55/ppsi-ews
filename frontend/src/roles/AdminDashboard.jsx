@@ -9,6 +9,8 @@ import {
   ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area, XAxis, YAxis,
   Tooltip, CartesianGrid, RadialBarChart, RadialBar, PolarAngleAxis
 } from 'recharts';
+import TablePagination from '../components/TablePagination';
+import useTablePagination from '../hooks/useTablePagination';
 
 export default function AdminDashboard({
   weights,
@@ -23,6 +25,11 @@ export default function AdminDashboard({
   isScanning,
   auditLogs,
 }) {
+  const auditPagination = useTablePagination(
+    auditLogs,
+    `${auditLogs.length}:${auditLogs[0]?.id || ''}`
+  );
+
   return (
     <>
               <div id="sec-config" className="flex flex-wrap items-end justify-between gap-4 scroll-mt-24">
@@ -289,7 +296,7 @@ export default function AdminDashboard({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
-                      {auditLogs.map((log) => (
+                      {auditPagination.pageItems.map((log) => (
                         <tr key={log.id} className="hover:bg-slate-50/70 transition">
                           <td className="py-3.5 pr-4 text-slate-500 whitespace-nowrap">{log.waktu}</td>
                           <td className="py-3.5 px-4 font-bold text-slate-800">{log.kategori}</td>
@@ -313,9 +320,13 @@ export default function AdminDashboard({
                           </td>
                         </tr>
                       ))}
+                      {auditLogs.length === 0 && (
+                        <tr><td colSpan="5" className="py-8 text-center text-sm text-slate-400">Belum ada aktivitas audit.</td></tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
+                <TablePagination {...auditPagination} />
               </section>
     </>
   );

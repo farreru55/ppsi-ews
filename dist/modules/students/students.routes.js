@@ -9,10 +9,10 @@ const router = (0, express_1.Router)();
 // Endpoint Mahasiswa me
 router.get('/me/risk', auth_middleware_1.authenticate, (0, role_middleware_1.requireRoles)('MAHASISWA'), students_controller_1.StudentsController.getMeRisk);
 // Endpoint Advisees & Counseling untuk Dosen Wali & Dosbing TA
-router.get('/advisees', auth_middleware_1.authenticate, (0, role_middleware_1.requireRoles)('DOSEN_WALI', 'DOSBING_TA'), students_controller_1.StudentsController.getAdvisees);
-router.get('/counseling', auth_middleware_1.authenticate, (0, role_middleware_1.requireRoles)('DOSEN_WALI', 'DOSBING_TA', 'KAPRODI', 'ADMIN'), students_controller_1.StudentsController.getCounselingLogs);
+router.get('/advisees', auth_middleware_1.authenticate, (0, role_middleware_1.requireRoles)('DOSEN_WALI'), students_controller_1.StudentsController.getAdvisees);
+router.get('/counseling', auth_middleware_1.authenticate, (0, role_middleware_1.requireRoles)('DOSEN_WALI', 'KAPRODI', 'SEKRETARIS_PIMPINAN'), students_controller_1.StudentsController.getCounselingLogs);
 // Endpoint Mahasiswa berdasarkan ID (NIM) dengan validasi scoping RBAC (BRL-13)
 router.get('/:id/risk', auth_middleware_1.authenticate, scope_middleware_1.checkStudentScope, students_controller_1.StudentsController.getStudentRisk);
 router.get('/:id/milestones', auth_middleware_1.authenticate, scope_middleware_1.checkStudentScope, students_controller_1.StudentsController.getStudentMilestones);
-router.post('/:id/counseling', auth_middleware_1.authenticate, (0, role_middleware_1.requireRoles)('DOSEN_WALI', 'DOSBING_TA'), scope_middleware_1.checkStudentScope, students_controller_1.StudentsController.createCounseling);
+router.post('/:id/counseling', auth_middleware_1.authenticate, (0, role_middleware_1.requireRoles)('DOSEN_WALI'), scope_middleware_1.checkStudentScope, students_controller_1.StudentsController.createCounseling);
 exports.default = router;
