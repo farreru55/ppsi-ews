@@ -14,25 +14,25 @@ Konfigurasi lokal dibaca dari `.env`; gunakan `.env.example` sebagai daftar vari
 
 ## Database dan integritas data
 
-- Migrasi dijalankan melalui `npm run migrate`, yang menerapkan DDL idempoten dari `src/database/schema.sql`.
-- Seeder dijalankan melalui `npm run seed`; data profil mahasiswa harus sudah tersedia.
-- Skema mempertahankan tabel inti yang ada dan menambahkan `bimbingan_log`.
-- Relasi pembimbing harus dibatasi dengan `jenis` yang tepat dan `is_aktif = TRUE`.
-- `counseling_log`, `bimbingan_log`, `audit_log`, dan snapshot risiko mengikuti kebijakan append-only melalui trigger database.
+- Migrasi dijalankan melalui `npm run migrate`, yang menerapkan DDL idempoten dari `src/database/schema.sql` (**18 tabel**, 7 indeks, dan 3 trigger *append-only*).
+- Seeder dijalankan melalui `npm run seed`; berjalan idempoten pada database baru (membuat akun dan profil demo yang belum ada) tanpa menimpa profil mahasiswa yang sudah ada.
+- Relasi pembimbing harus dibatasi dengan `jenis` yang tepat (`DOSEN_WALI` / `DOSBING_TA`) dan `is_aktif = TRUE`.
+- `counseling_log`, `bimbingan_log`, dan `audit_log` mengikuti kebijakan *append-only* melalui trigger database `prevent_ews_log_mutation()`. `risk_score` menyimpan snapshot historis per pemindaian.
 - `bimbingan_log.milestone_diperbarui` dan `tahap_milestone` mencatat apakah sesi baru mengubah milestone. Baris lama yang belum mempunyai nilai tetap `NULL`.
-- Informasi finansial mahasiswa tidak boleh mengungkap nominal UKT.
+- Informasi finansial mahasiswa tidak boleh mengungkap nominal UKT (`status_ukt` dan `memblokir_pendaftaran` saja — BRL-14).
 
 ## Backend/API
 
 - Base URL lokal: `http://localhost:5000/api/v1`.
-- Autentikasi menggunakan access token JWT di header `Authorization: Bearer <token>`.
-- Middleware autentikasi dan role berada di `src/middlewares/`.
-- `DOSEN_WALI`: `/doswal/laporan-konseling` dan `/doswal/laporan-konseling/pdf`.
-- `DOSBING_TA`: `/dosbing/mahasiswa`, `/dosbing/bimbingan`, `/dosbing/bimbingan/:nim`, dan operasi konseling TA.
-- `KAPRODI` dan `SEKRETARIS_PIMPINAN`: `/analytics/ktw`.
-- `SEKRETARIS_PIMPINAN`: `/audit-logs`, `/audit-logs/health` (status dinamis Background Scanner dari `scan_run`, serta WhatsApp API & Email SMTP dari `notification_log` + env), `/scans`, dan `PUT /config` (menerima array `rules`, `{ rules: [...] }`, maupun objek key-value flat termasuk `BATAS_KUNING`, `BATAS_MERAH`, bobot pilar, `N_HARI`, dan `M_HARI`).
+- Autentikasi menggunakan access token JWT di header `Authorization: Bearer <token>`, dilengkapi *login lockout* berbasis `user:<user_id>` (anti-bypass `username`/`NIM`, 5x salah = kunci 15 menit) dan pencatatan login gagal ke `audit_log`.
+- Middleware autentikasi, lockout, API key, scoping, dan role berada di `src/middlewares/`.
+- `MAHASISWA`: `/students/me/risk` mengembalikan flag `belumDipindai` & status `BELUM_DIPINDAI` bila belum ada baris di `risk_score`.
+- `DOSEN_WALI`: `/students/advisees` (diurutkan prioritas status `MERAH` → `KUNING` → `HIJAU` lalu skor, menyertakan IPK, TOEFL, SSKM, dan `memblokirPendaftaran`), `/students/:id/counseling` (validasi tanggal WIB), `/doswal/laporan-konseling`, dan `/doswal/laporan-konseling/pdf`.
+- `DOSBING_TA`: `/dosbing/mahasiswa`, `/dosbing/bimbingan`, `/dosbing/bimbingan/:nim`, dan `/dosbing/counseling`. `createBimbingan` memvalidasi urutan milestone (menolak lompat/mundur), menghitung `hari_tanpa_bimbingan` dari `MAX(tgl_bimbingan)`, serta memicu `RiskService.recalculateStudentRisk(nim)`.
+- `KAPRODI` dan `SEKRETARIS_PIMPINAN`: `/analytics/ktw`, `/escalations` (antrean aktif hanya menampilkan mahasiswa `MERAH`/`KUNING`; `PATCH /escalations/:id` mewajibkan catatan tindak lanjut non-kosong), dan `GET /api/v1/reports/export?format=pdf`.
+- `SEKRETARIS_PIMPINAN`: `/audit-logs`, `/audit-logs/health` (status dinamis Background Scanner dari `scan_run`, serta WhatsApp API & Email SMTP dari `notification_log` + env), `/scans`, dan `PUT /config` (menerima array `rules`, `{ rules: [...] }`, maupun objek key-value flat termasuk bobot pilar, `BATAS_KUNING`, `BATAS_MERAH`, `JADWAL_SCAN`, `N_HARI`, dan `M_HARI`).
 - `GET /api/v1/reports/export?format=pdf` menghasilkan unduhan PDF. Endpoint ini saat ini hanya mendukung PDF; format lain mendapat respons `400`.
-- Integrasi notifikasi WhatsApp aktif menggunakan Fonnte API (`WHATSAPP_API_URL`, `WHATSAPP_API_TOKEN`) dengan fallback otomatis ke Email SMTP. Variabel `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_API_VERSION`, `WHATSAPP_TEMPLATE_NAME`, dan `WHATSAPP_TEMPLATE_LANG` juga disiapkan di `src/config/environment.ts` untuk opsi Meta WhatsApp Cloud API (sementara di-comment di `whatsapp.adapter.ts`).
+- Integrasi notifikasi WhatsApp aktif menggunakan **Fonnte API** (`WHATSAPP_API_URL`, `WHATSAPP_API_TOKEN`) dengan fallback otomatis ke **Email SMTP (Nodemailer)**. Variabel `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_API_VERSION`, `WHATSAPP_TEMPLATE_NAME`, dan `WHATSAPP_TEMPLATE_LANG` juga disiapkan di `src/config/environment.ts` untuk opsi Meta WhatsApp Cloud API (sementara di-comment di `whatsapp.adapter.ts`).
 
 ## Laporan eksekutif Kaprodi
 

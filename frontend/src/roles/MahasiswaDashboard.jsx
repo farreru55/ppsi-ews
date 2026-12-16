@@ -80,33 +80,73 @@ export default function MahasiswaDashboard({
 
                   {/* Deskripsi Status */}
                   <div className="flex-1 text-center sm:text-left">
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#FEF3C7] text-[#92400E] mb-3">
-                      <span className="w-2 h-2 rounded-full bg-[#F59E0B]" />
-                      {studentData.status === 'KUNING'
+                    {(() => {
+                      const isUnscanned = studentData.belumDipindai || studentData.status === 'BELUM_DIPINDAI';
+                      const badgeCls = isUnscanned
+                        ? 'bg-slate-100 text-slate-700'
+                        : studentData.status === 'MERAH'
+                        ? 'bg-rose-100 text-rose-900'
+                        : studentData.status === 'KUNING'
+                        ? 'bg-[#FEF3C7] text-[#92400E]'
+                        : 'bg-emerald-100 text-emerald-900';
+                      const dotCls = isUnscanned
+                        ? 'bg-slate-400'
+                        : studentData.status === 'MERAH'
+                        ? 'bg-[#DC2626]'
+                        : studentData.status === 'KUNING'
+                        ? 'bg-[#F59E0B]'
+                        : 'bg-emerald-500';
+                      const badgeLabel = isUnscanned
+                        ? 'Belum Dipindai'
+                        : studentData.status === 'KUNING'
                         ? 'Risiko Kuning • Waspada'
                         : studentData.status === 'MERAH'
                         ? 'Red Alert • Kritis'
-                        : 'Risiko Hijau • Aman'}
-                    </span>
+                        : 'Risiko Hijau • Aman';
+                      const delta = Number(studentData.perubahanSkor || 0);
+                      const deltaLabel = isUnscanned
+                        ? 'Menunggu pemindaian pertama'
+                        : delta > 0
+                        ? `Naik +${delta} poin (Meningkat)`
+                        : delta < 0
+                        ? `Turun ${Math.abs(delta)} poin (Membaik)`
+                        : 'Stabil (0 poin)';
+                      const deltaCls = delta > 0 ? 'text-rose-200' : delta < 0 ? 'text-emerald-200' : 'text-amber-200';
 
-                    <h2 className="text-xl sm:text-2xl font-bold tracking-tight mb-2">
-                      {studentData.status === 'HIJAU'
-                        ? 'Progres kelulusanmu berada di jalur aman'
-                        : 'Kelulusanmu memerlukan perhatian'}
-                    </h2>
-                    <p className="text-sm text-rose-100/90 max-w-2xl leading-relaxed">
-                      Terdapat tiga indikator aktif. Fokuskan perbaikan pada progres TA dan pemenuhan SSKM untuk menurunkan skor risiko.
-                    </p>
+                      return (
+                        <>
+                          <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold mb-3 ${badgeCls}`}>
+                            <span className={`w-2 h-2 rounded-full ${dotCls}`} />
+                            {badgeLabel}
+                          </span>
 
-                    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-4 mt-4 text-xs text-rose-200">
-                      <span className="flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5" />
-                        Dipindai {studentData.terakhirDipindai}
-                      </span>
-                      <span className="font-semibold text-amber-200">
-                        Turun {Math.abs(studentData.perubahanSkor)} poin (Membaik)
-                      </span>
-                    </div>
+                          <h2 className="text-xl sm:text-2xl font-bold tracking-tight mb-2">
+                            {isUnscanned
+                              ? 'Status risiko kelulusanmu belum dipindai'
+                              : studentData.status === 'HIJAU'
+                              ? 'Progres kelulusanmu berada di jalur aman'
+                              : 'Kelulusanmu memerlukan perhatian'}
+                          </h2>
+                          <p className="text-sm text-rose-100/90 max-w-2xl leading-relaxed">
+                            {isUnscanned
+                              ? 'Belum ada hasil pemindaian risiko untuk akun ini. Data akan diperbarui setelah pemindaian dijalankan.'
+                              : studentData.status === 'HIJAU'
+                              ? 'Pertahankan progres akademik, bimbingan TA, SSKM, dan administrasi keuanganmu.'
+                              : `Pemicu utama: ${studentData.pemicuUtama || 'Periksa rincian 4 pilar risiko di bawah.'}. Segera tindak lanjuti melalui Action Plan.`}
+                          </p>
+
+                          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-4 mt-4 text-xs text-rose-200">
+                            <span className="flex items-center gap-1.5">
+                              <Clock className="w-3.5 h-3.5" />
+                              {isUnscanned ? studentData.terakhirDipindai : `Dipindai ${studentData.terakhirDipindai}`}
+                            </span>
+                            <span className={`font-semibold ${deltaCls}`}>
+                              {deltaLabel}
+                            </span>
+                          </div>
+                        </>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>

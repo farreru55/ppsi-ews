@@ -6,7 +6,14 @@ import useTablePagination from '../hooks/useTablePagination';
 
 const stages = ['Proposal', 'Sempro', 'Bimbingan', 'Semhas', 'Sidang', 'Yudisium'];
 const inputClass = 'w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-[#C8102E]';
-const TODAY = new Date().toISOString().slice(0, 10);
+const getLocalDateString = () => {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+const TODAY = getLocalDateString();
 
 export default function DosbingDashboard({
   setDrawerStudent,

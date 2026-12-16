@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { query } from '../../config/database';
 import { generateAccessToken, generateRefreshToken, verifyRefreshToken } from '../../utils/jwt.util';
-import { registerFailedLogin, resetLoginAttempts } from '../../middlewares/rate-limit.middleware';
+import { registerFailedLogin, resetLoginAttempts, resolveLockoutKey } from '../../middlewares/rate-limit.middleware';
 import { recordAuditLog } from '../../utils/logger.util';
 
 export class AuthService {
@@ -25,7 +25,15 @@ export class AuthService {
     );
 
     if (userResult.rows.length === 0) {
-      registerFailedLogin(username);
+      const lockKey = await resolveLockoutKey(username);
+      const lockStatus = registerFailedLogin(lockKey);
+      await recordAuditLog({
+        kategori: 'Sistem',
+        aktivitas: `Login gagal untuk kredensial "${username}" (akun tidak ditemukan)`,
+        kanal: 'Auth',
+        status: lockStatus.locked ? 'Terkunci' : 'Gagal',
+        badgeType: lockStatus.locked ? 'danger' : 'warning',
+      });
       const error: any = new Error('Username atau kata sandi tidak valid');
       error.statusCode = 401;
       error.code = 'INVALID_CREDENTIALS';
@@ -33,6 +41,7 @@ export class AuthService {
     }
 
     const user = userResult.rows[0];
+    const lockKey = await resolveLockoutKey(username, Number(user.user_id));
 
     if (!user.is_aktif) {
       const error: any = new Error('Akun Anda dinonaktifkan, hubungi Sekretaris Pimpinan');
@@ -43,7 +52,18 @@ export class AuthService {
 
     const isMatch = await bcrypt.compare(passwordPlain, user.password_hash);
     if (!isMatch) {
-      const lockStatus = registerFailedLogin(username);
+      const lockStatus = registerFailedLogin(lockKey);
+      await recordAuditLog({
+        userId: Number(user.user_id),
+        username: user.username,
+        kategori: 'Sistem',
+        aktivitas: lockStatus.locked
+          ? `Akun ${user.username} dikunci 15 menit setelah 5 kali gagal login`
+          : `Login gagal untuk akun ${user.username} (kata sandi salah)`,
+        kanal: 'Auth',
+        status: lockStatus.locked ? 'Terkunci' : 'Gagal',
+        badgeType: lockStatus.locked ? 'danger' : 'warning',
+      });
       const error: any = new Error(
         lockStatus.locked
           ? 'Percobaan login salah 5 kali. Akun sementara dikunci 15 menit.'
@@ -55,7 +75,7 @@ export class AuthService {
     }
 
     // Reset percobaan gagal
-    resetLoginAttempts(username);
+    resetLoginAttempts(lockKey);
 
     // Update last_login
     await query('UPDATE users SET last_login = NOW() WHERE user_id = $1', [user.user_id]);

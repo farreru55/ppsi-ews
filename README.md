@@ -10,25 +10,24 @@ Backend REST API untuk sistem pendukung keputusan (Decision Support System) **Ea
   - Klasifikasi: Hijau (0–39), Kuning (40–69), Merah (70–100).
   - Normalisasi bobot dinamis jika pilar data tidak lengkap atau mahasiswa belum mengambil TA aktif.
 - **Aturan Override & Batas Bawah**:
-  - **BRL-04**: TA diperpanjang $\ge 2$ semester DAN SSKM di bawah ambang batas prodi $\rightarrow$ **Merah/Red Alert** otomatis.
+  - **BRL-04**: `skor_total >= BATAS_MERAH` atau sisa masa studi $\le 1$ semester $\rightarrow$ **Merah/Red Alert** otomatis.
   - **BRL-09**: Sisa masa studi $\le 2$ semester $\rightarrow$ minimal **Kuning**.
-  - **BRL-08**: Tunggakan UKT yang memblokir ujian/sidang $\rightarrow$ minimal **Kuning**.
+  - **BRL-05, BRL-06, BRL-08**: Bimbingan macet $> 30$ hari, presensi $< 75\%$, atau tunggakan UKT yang memblokir ujian/sidang $\rightarrow$ minimal **Kuning**.
 - **Pelacakan Milestone TA & Deteksi Kemacetan (FR3, BRL-05)**:
-  - Pelacakan alur: Proposal $\rightarrow$ Sempro $\rightarrow$ Bimbingan Rutin $\rightarrow$ Semhas $\rightarrow$ Sidang $\rightarrow$ Bebas Pustaka $\rightarrow$ Yudisium.
-  - Validasi syarat minimal 8 bimbingan terverifikasi.
-  - Deteksi bimbingan macet/pasif $> 30$ hari sejak log terakhir.
+  - Pelacakan 6 tahap berurutan (tidak boleh melompat/mundur): Proposal $\rightarrow$ Sempro $\rightarrow$ Bimbingan $\rightarrow$ Semhas $\rightarrow$ Sidang $\rightarrow$ Yudisium.
+  - Validasi syarat minimal 8 bimbingan terverifikasi (penambah skor risiko aktif bila bimbingan $< 4$ sesi).
+  - Deteksi bimbingan macet/pasif $> 30$ hari dihitung dinamis dari tanggal `bimbingan_log` terakhir, serta *recalculate* skor otomatis setelah sesi bimbingan dicatat.
 - **Monitoring Akademik & Presensi (FR11, FR12, BRL-06)**:
-  - Peringatan dini presensi perkuliahan $< 75\%$ atau alpha $> 2\times$.
-  - Checklist Yudisium otomatis: Bebas nilai E, skor TOEFL standar, Bebas Pustaka, kelulusan Smart Laboratory.
+  - Peringatan dini presensi perkuliahan $< 75\%$, nilai E, IPK $< 2.75$, dan skor TOEFL $< 450$.
+  - Checklist Yudisium otomatis: Bebas nilai E, skor TOEFL $\ge 450$, minimal 8x bimbingan, SSKM $\ge 100$, dan Bebas Pustaka.
 - **Privasi Keuangan (BRL-14)**:
-  - Sistem hanya mengembalikan status `LUNAS` atau `MENUNGGAK` tanpa pernah menampilkan nominal rupiah.
+  - Sistem hanya mengembalikan status `LUNAS` atau `MENUNGGAK` (serta status memblokir pendaftaran) tanpa pernah menampilkan nominal rupiah.
 - **Eskalasi Berjenjang (BRL-11)**:
-  - Status tidak membaik dalam $N = 3$ hari kerja $\rightarrow$ eskalasi Level 1 ke Dosen Wali.
-  - Tidak direspons dalam $M = 14$ hari $\rightarrow$ eskalasi Level 2 ke Kaprodi.
+  - Evaluasi berkala menggunakan parameter `N_HARI` (default 3 hari) dan `M_HARI` (default 14 hari) untuk antrean eskalasi mahasiswa `MERAH`/`KUNING` ke Kaprodi.
 - **Notifikasi Multi-Kanal dengan Failover (BRL-10, FR4)**:
-  - Pengiriman via WhatsApp Gateway (Fonnte/Wablas) dengan fallback otomatis ke Email SMTP (Nodemailer).
+  - Pengiriman via WhatsApp Gateway (**Fonnte API**) dengan fallback otomatis ke **Email SMTP (Nodemailer)** dan pencatatan ke `notification_log`.
 - **Akuntabilitas & Append-Only (BRL-16)**:
-  - Tabel `risk_score`, `counseling_log`, dan `audit_log` diproteksi trigger PostgreSQL penolak `DELETE` dan `UPDATE`.
+  - Tabel `counseling_log`, `bimbingan_log`, dan `audit_log` diproteksi trigger PostgreSQL (`prevent_ews_log_mutation()`) penolak `DELETE` dan `UPDATE`.
 - **Integrasi Ekosistem Smart University (BRL-04, FR10)**:
   - Outbound Webhook ke AI Academic Advisor dengan tanda tangan HMAC-SHA256 (`risk.threshold_reached`).
   - Webhook Receiver dari AI Academic Advisor untuk memasukkan rekomendasi action plan.
@@ -45,7 +44,7 @@ backend/
 │   │   ├── database.ts             # Pool koneksi pg & query helper
 │   │   └── environment.ts          # Typed environment variables
 │   ├── database/
-│   │   ├── schema.sql              # Skema idempoten: 16 tabel awal dan tambahan bimbingan_log
+│   │   ├── schema.sql              # Skema idempoten: 18 tabel, 7 indeks, & 3 trigger append-only
 │   │   ├── migrate.ts              # Script eksekusi DDL migrasi
 │   │   └── seed.ts                 # Seeder demo 5 peran dan log konseling/bimbingan lintas triwulan
 │   ├── middlewares/
@@ -103,14 +102,15 @@ Semua akun di bawah menggunakan kata sandi: `password123`
 | `sekpim` | `SEKRETARIS_PIMPINAN` | Konfigurasi rule, pemindaian, dan audit sistem |
 | `kaprodi.si` | `KAPRODI` | Dr. Hendra Wijaya, M.Kom (Kaprodi S1 SI) |
 | `doswal` | `DOSEN_WALI` | Bagus Tilas Hidayatullah (Dosen Wali) |
+| `doswal.diana` | `DOSEN_WALI` | Diana Rahmawati, S.T., M.T. (Dosen Wali) |
 | `dosbing` | `DOSBING_TA` | Rizky Pratama (Dosen Pembimbing TA) |
 | `dosbing2` | `DOSBING_TA` | Dosen Pembimbing Demo 2 (NIDN demo `9999999999`) |
 | `26410105001` | `MAHASISWA` | Bagus Tilas Mahasiswa |
 | `mahasiswa` | `MAHASISWA` | Michael Christopher (NIM `24410100007`; login dengan username atau NIM) |
 | `24410100016` | `MAHASISWA` | Farrel Endra A. (Status **KUNING** / BRL-09 Sisa studi $\le 2$ sem) |
-| `24410100013` | `MAHASISWA` | Novian Ardi Z. (Status **KUNING** / Presensi $< 75\%$ & alpha $> 2\times$) |
-| `24410100015` | `MAHASISWA` | Dimitri Yusuf P. (Status **KUNING** / Bimbingan macet 45 hari) |
-| `24410100017` | `MAHASISWA` | Rafi Firdaus F. (Status **KUNING** / Tunggakan UKT blokir sidang) |
+| `24410100013` | `MAHASISWA` | Novian Ardi Z. (Status **KUNING** / BRL-06 Presensi $< 75\%$) |
+| `24410100015` | `MAHASISWA` | Dimitri Yusuf P. (Status **KUNING** / BRL-05 Bimbingan macet 45 hari) |
+| `24410100017` | `MAHASISWA` | Rafi Firdaus F. (Status **KUNING** / BRL-08 Tunggakan UKT blokir sidang) |
 
 Mahasiswa aktif yang memiliki data tugas akhir dibagi rata ke dua akun DOSBING berdasarkan urutan NIM.
 
@@ -203,14 +203,13 @@ Base URL: `http://localhost:5000/api/v1`
 | `GET` | `/api/v1/students/:id/risk` | Sesuai Scoping RBAC | Detail pemicu, riwayat tren, presensi, UKT |
 | `GET` | `/api/v1/students/:id/milestones` | Sesuai Scoping RBAC | Milestone TA, status macet $> 30$ hari, validasi $\ge 8$ bimbingan |
 | `POST` | `/api/v1/students/:id/counseling` | Dosen Terkait | Mencatat hasil konseling (append-only) |
-| `GET` | `/api/v1/action-plans/:id` | Mhs / Dosen / Sekretaris Pimpinan | Detail action plan perbaikan |
 | `PATCH` | `/api/v1/action-plans/:id` | Mhs / Dosen / Sekretaris Pimpinan | Memperbarui status pelaksanaan action plan |
-| `GET` | `/api/v1/escalations` | Dosen / Kaprodi / Sekretaris Pimpinan | Antrean kasus Red Alert / evaluasi N & M hari |
-| `PATCH` | `/api/v1/escalations/:id` | Kaprodi / Dosen Wali / Sekretaris Pimpinan | Mencatat tindak lanjut kasus eskalasi |
+| `GET` | `/api/v1/escalations` | Dosen / Kaprodi / Sekretaris Pimpinan | Antrean kasus aktif (`MERAH`/`KUNING`) & riwayat eskalasi |
+| `PATCH` | `/api/v1/escalations/:id` | Kaprodi / Dosen Wali / Sekretaris Pimpinan | Mencatat tindak lanjut kasus eskalasi (catatan wajib diisi) |
 | `GET` | `/api/v1/analytics/ktw` | `KAPRODI`, `SEKRETARIS_PIMPINAN` | Kesehatan KTW prodi & bottleneck analytics |
-| `GET` | `/api/v1/reports/export` | `KAPRODI`, `SEKRETARIS_PIMPINAN` | Ekspor laporan eksekutif PDF / Excel |
-| `GET` | `/api/v1/config` | `SEKRETARIS_PIMPINAN`, `KAPRODI` | Membaca konfigurasi bobot, ambang batas, N, M |
-| `PUT` | `/api/v1/config` | `SEKRETARIS_PIMPINAN` | Mengubah bobot, ambang batas (`BATAS_KUNING`, `BATAS_MERAH`), dan parameter eskalasi tanpa re-deploy |
+| `GET` | `/api/v1/reports/export` | `KAPRODI`, `SEKRETARIS_PIMPINAN` | Ekspor laporan eksekutif PDF (`?format=pdf`) |
+| `GET` | `/api/v1/config` | `SEKRETARIS_PIMPINAN`, `KAPRODI` | Membaca konfigurasi bobot, ambang batas, jadwal scan, N, M |
+| `PUT` | `/api/v1/config` | `SEKRETARIS_PIMPINAN` | Mengubah bobot, ambang batas (`BATAS_KUNING`, `BATAS_MERAH`), `JADWAL_SCAN`, dan parameter eskalasi tanpa re-deploy |
 | `POST` | `/api/v1/scans` | `SEKRETARIS_PIMPINAN` | Menjalankan pemindaian manual (202 Accepted) |
 | `GET` | `/api/v1/audit-logs` | `SEKRETARIS_PIMPINAN` | Jejak audit aktivitas pengguna (append-only) |
 | `GET` | `/api/v1/audit-logs/health` | `SEKRETARIS_PIMPINAN` | Status kesehatan dinamis layanan (Scanner, WhatsApp API, Email SMTP) |

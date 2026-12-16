@@ -1,11 +1,21 @@
 import { PoolClient } from 'pg';
 import { query, withTransaction } from '../../config/database';
+import { RiskService } from '../risk/risk.service';
 
 export class DosbingService {
   static async getAdvisees(nidn: string) {
     const result = await query(
-      `SELECT m.nim, m.nama, m.angkatan, ta.ta_id, ta.judul,
-              ta.bimbingan_terverifikasi, ta.bimbingan_minimal, ta.hari_tanpa_bimbingan,
+      `SELECT m.nim, m.nama, m.angkatan, m.ipk, m.skor_toefl AS toefl,
+              m.memblokir_pendaftaran AS "memblokirPendaftaran",
+              ta.ta_id, ta.judul,
+              ta.bimbingan_terverifikasi, ta.bimbingan_minimal,
+              COALESCE(
+                (SELECT GREATEST(0, (CURRENT_DATE - MAX(bl.tgl_bimbingan))::int)
+                 FROM bimbingan_log bl
+                 WHERE bl.ta_id = ta.ta_id),
+                ta.hari_tanpa_bimbingan,
+                0
+              ) AS hari_tanpa_bimbingan,
               active_milestone.tahap AS tahap_milestone,
               COALESCE(r.skor_total, 0) AS risk_score,
               COALESCE(r.status, 'HIJAU') AS status_risiko,
@@ -22,6 +32,7 @@ export class DosbingService {
        ) r ON TRUE
        WHERE rb.nidn = $1 AND rb.jenis = 'DOSBING_TA' AND rb.is_aktif = TRUE
        ORDER BY CASE COALESCE(r.status, 'HIJAU') WHEN 'MERAH' THEN 0 WHEN 'KUNING' THEN 1 ELSE 2 END,
+                COALESCE(r.skor_total, 0) DESC,
                 m.nama`,
       [nidn]
     );
@@ -86,7 +97,7 @@ export class DosbingService {
     username: string,
     data: { nim: string; tgl_bimbingan: string; topik: string; catatan?: string; tahap_milestone?: string }
   ) {
-    return withTransaction(async (client: PoolClient) => {
+      const created = await withTransaction(async (client: PoolClient) => {
       const ta = await client.query(
         `SELECT ta.ta_id, m.nama
          FROM tugas_akhir ta
@@ -103,6 +114,46 @@ export class DosbingService {
       }
 
       const taId = ta.rows[0].ta_id;
+
+      // Validasi urutan milestone sebelum mencatat bimbingan (T11)
+      if (data.tahap_milestone) {
+        const milestone = await client.query(
+          `SELECT milestone_id, urutan, tahap FROM ta_milestone WHERE ta_id = $1 AND tahap = $2`,
+          [taId, data.tahap_milestone]
+        );
+        if (milestone.rows.length === 0) {
+          const error: any = new Error('Tahap milestone tidak ditemukan untuk tugas akhir ini');
+          error.statusCode = 400;
+          throw error;
+        }
+        const targetUrutan = Number(milestone.rows[0].urutan);
+        const activeRes = await client.query(
+          `SELECT urutan, tahap FROM ta_milestone WHERE ta_id = $1 AND status = 'AKTIF' ORDER BY urutan DESC LIMIT 1`,
+          [taId]
+        );
+        if (activeRes.rows.length > 0) {
+          const currentUrutan = Number(activeRes.rows[0].urutan);
+          if (targetUrutan < currentUrutan) {
+            const error: any = new Error(
+              `Milestone tidak boleh mundur dari tahap ${activeRes.rows[0].tahap} ke ${data.tahap_milestone}`
+            );
+            error.statusCode = 400;
+            throw error;
+          }
+          if (targetUrutan > currentUrutan + 1) {
+            const error: any = new Error(
+              `Milestone tidak boleh melompati tahap (saat ini: ${activeRes.rows[0].tahap})`
+            );
+            error.statusCode = 400;
+            throw error;
+          }
+        } else if (targetUrutan > 1) {
+          const error: any = new Error('Tahap milestone pertama harus dimulai dari Proposal');
+          error.statusCode = 400;
+          throw error;
+        }
+      }
+
       const log = await client.query(
         `INSERT INTO bimbingan_log (
            ta_id, nidn, tgl_bimbingan, topik, catatan, milestone_diperbarui, tahap_milestone
@@ -120,23 +171,22 @@ export class DosbingService {
           data.tahap_milestone || null,
         ]
       );
+
+      // Hitung hari_tanpa_bimbingan berdasarkan tanggal bimbingan terbaru (T6 & S3)
       await client.query(
         `UPDATE tugas_akhir
-         SET bimbingan_terverifikasi = bimbingan_terverifikasi + 1, hari_tanpa_bimbingan = 0
+         SET bimbingan_terverifikasi = bimbingan_terverifikasi + 1,
+             hari_tanpa_bimbingan = COALESCE(
+               (SELECT GREATEST(0, (CURRENT_DATE - MAX(tgl_bimbingan))::int)
+                FROM bimbingan_log
+                WHERE ta_id = $1),
+               0
+             )
          WHERE ta_id = $1`,
         [taId]
       );
 
       if (data.tahap_milestone) {
-        const milestone = await client.query(
-          `SELECT milestone_id FROM ta_milestone WHERE ta_id = $1 AND tahap = $2`,
-          [taId, data.tahap_milestone]
-        );
-        if (milestone.rows.length === 0) {
-          const error: any = new Error('Tahap milestone tidak ditemukan untuk tugas akhir ini');
-          error.statusCode = 400;
-          throw error;
-        }
         await client.query(
           `UPDATE ta_milestone
            SET status = CASE
@@ -156,6 +206,10 @@ export class DosbingService {
       );
       return { bimbingan_id: log.rows[0].bimbingan_id, ...log.rows[0], nim: data.nim };
     });
+
+    // Hitung ulang skor risiko mahasiswa secara otomatis (S6)
+    await RiskService.recalculateStudentRisk(data.nim).catch(() => null);
+    return created;
   }
 
   static async assertAdvisee(nim: string, nidn: string) {
