@@ -24,6 +24,8 @@ Otorisasi dan cakupan data wajib tetap mengikuti peran serta relasi aktif. Dosen
 - UKT hanya ditampilkan sebagai status `LUNAS`/`MENUNGGAK`, tanpa nominal.
 - Ekspor laporan Kaprodi saat ini menghasilkan PDF (bukan Excel) dengan grafik distribusi risiko, bottleneck TA, dan tren KTW.
 - Semua tabel HTML di dashboard menggunakan pagination 10 baris per halaman.
+- Kartu kesehatan layanan di dashboard Sekretaris Pimpinan (Background Scanner, WhatsApp API, Email SMTP) diambil secara dinamis dari `GET /api/v1/audit-logs/health` berdasarkan `scan_run`, `notification_log`, dan konfigurasi env aktif.
+- Integrasi WhatsApp aktif memakai Fonnte API; konfigurasi & blok kode Meta WhatsApp Cloud API tersedia (sementara dinonaktifkan/di-comment) di `whatsapp.adapter.ts`.
 - Jangan menaruh kredensial, token, atau isi `.env` ke dokumentasi atau source control.
 
 ## Area implementasi utama
@@ -34,6 +36,7 @@ Otorisasi dan cakupan data wajib tetap mengikuti peran serta relasi aktif. Dosen
 - API dan middleware: `src/app.ts`, `src/modules/`, `src/middlewares/`
 - Dashboard role: `frontend/src/roles/`
 - Klien API frontend: `frontend/src/api.js`
+- Dokumen analisis & perancangan (BRD, Proposal, SRS, SDD): `docs/`
 
 ## Menjalankan dan memvalidasi
 

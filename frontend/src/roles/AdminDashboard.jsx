@@ -24,11 +24,41 @@ export default function AdminDashboard({
   handleManualScan,
   isScanning,
   auditLogs,
+  systemHealth,
 }) {
   const auditPagination = useTablePagination(
     auditLogs,
     `${auditLogs.length}:${auditLogs[0]?.id || ''}`
   );
+
+  const getHealthStyles = (level) => {
+    if (level === 'danger') {
+      return {
+        iconBox: 'bg-rose-50 text-[#C8102E]',
+        badge: 'bg-rose-50 text-[#C8102E]',
+        dot: 'bg-[#C8102E]',
+      };
+    }
+    if (level === 'warning') {
+      return {
+        iconBox: 'bg-amber-50 text-amber-600',
+        badge: 'bg-amber-50 text-amber-700',
+        dot: 'bg-amber-500',
+      };
+    }
+    return {
+      iconBox: 'bg-emerald-50 text-emerald-600',
+      badge: 'bg-emerald-50 text-emerald-700',
+      dot: 'bg-emerald-500',
+    };
+  };
+
+  const scannerHealth = systemHealth?.scanner || { status: 'Memuat...', detail: 'Memeriksa status scanner', level: 'warning' };
+  const waHealth = systemHealth?.whatsapp || { status: 'Memuat...', detail: 'Memeriksa WhatsApp API', level: 'warning' };
+  const emailHealth = systemHealth?.email || { status: 'Memuat...', detail: 'Memeriksa Email SMTP', level: 'warning' };
+  const scannerStyle = getHealthStyles(scannerHealth.level);
+  const waStyle = getHealthStyles(waHealth.level);
+  const emailStyle = getHealthStyles(emailHealth.level);
 
   return (
     <>
@@ -217,53 +247,53 @@ export default function AdminDashboard({
                 </div>
               </div>
 
-              {/* Status Kesehatan Layanan Sistem (3 Kartu) */}
+              {/* Status Kesehatan Layanan Sistem (3 Kartu — Dinamis dari Backend & DB) */}
               <div id="sec-audit" className="grid grid-cols-1 md:grid-cols-3 gap-4 scroll-mt-24">
                 <div className="bg-white rounded-2xl border border-slate-200/80 p-4 flex items-center justify-between shadow-2xs">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${scannerStyle.iconBox}`}>
                       <Activity className="w-5 h-5" />
                     </div>
                     <div>
                       <p className="text-sm font-bold text-slate-800">Background Scanner</p>
-                      <p className="text-xs text-slate-400">Beroperasi normal</p>
+                      <p className="text-xs text-slate-400">{scannerHealth.detail}</p>
                     </div>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                    Online
+                  <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${scannerStyle.badge}`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${scannerStyle.dot}`} />
+                    {scannerHealth.status}
                   </span>
                 </div>
 
                 <div className="bg-white rounded-2xl border border-slate-200/80 p-4 flex items-center justify-between shadow-2xs">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${waStyle.iconBox}`}>
                       <MessageSquare className="w-5 h-5" />
                     </div>
                     <div>
                       <p className="text-sm font-bold text-slate-800">WhatsApp API</p>
-                      <p className="text-xs text-slate-400">98,4% terkirim</p>
+                      <p className="text-xs text-slate-400">{waHealth.detail}</p>
                     </div>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                    Sehat
+                  <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${waStyle.badge}`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${waStyle.dot}`} />
+                    {waHealth.status}
                   </span>
                 </div>
 
                 <div className="bg-white rounded-2xl border border-slate-200/80 p-4 flex items-center justify-between shadow-2xs">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${emailStyle.iconBox}`}>
                       <FileText className="w-5 h-5" />
                     </div>
                     <div>
                       <p className="text-sm font-bold text-slate-800">Email API (SMTP)</p>
-                      <p className="text-xs text-slate-400">100% terkirim (Failover aktif)</p>
+                      <p className="text-xs text-slate-400">{emailHealth.detail}</p>
                     </div>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                    Sehat
+                  <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${emailStyle.badge}`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${emailStyle.dot}`} />
+                    {emailHealth.status}
                   </span>
                 </div>
               </div>

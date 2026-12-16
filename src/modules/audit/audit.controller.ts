@@ -18,4 +18,13 @@ export class AuditController {
       next(error);
     }
   }
+
+  static async getSystemHealth(_req: Request, res: Response, next: NextFunction) {
+    try {
+      const health = await AuditService.getSystemHealth();
+      sendSuccess(res, health, 'Status kesehatan layanan berhasil diambil');
+    } catch (error) {
+      next(error);
+    }
+  }
 }

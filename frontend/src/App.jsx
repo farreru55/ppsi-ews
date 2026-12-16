@@ -169,6 +169,7 @@ export default function App() {
     mDays: 14
   });
   const [auditLogs, setAuditLogs] = useState([]);
+  const [systemHealth, setSystemHealth] = useState(null);
   const [isScanning, setIsScanning] = useState(false);
   const [ktwStats, setKtwStats] = useState({
     total: 0, hijau: 0, kuning: 0, merah: 0, rasioKtw: 0
@@ -317,10 +318,12 @@ export default function App() {
           }
           setEscalations(Array.isArray(escalationsRaw) ? escalationsRaw : []);
         } else if (currentUser.role === 'SEKRETARIS_PIMPINAN') {
-          const [configRaw, auditRaw] = await Promise.all([
+          const [configRaw, auditRaw, healthRaw] = await Promise.all([
             api.getConfig().catch(() => []),
             api.getAuditLogs(50).catch(() => []),
+            api.getSystemHealth().catch(() => null),
           ]);
+          if (healthRaw) setSystemHealth(healthRaw);
 
           if (Array.isArray(configRaw) && configRaw.length > 0) {
             const findVal = (param, fallback) => {
@@ -556,6 +559,8 @@ export default function App() {
           BOBOT_AKADEMIK: weights.akademik,
           BOBOT_SSKM: weights.sskm,
           BOBOT_KEUANGAN: weights.keuangan,
+          BATAS_KUNING: thresholds.kuning,
+          BATAS_MERAH: thresholds.merah,
           N_HARI: escalationParams.nDays,
           M_HARI: escalationParams.mDays,
         });
@@ -591,7 +596,11 @@ export default function App() {
       }
       scanCompleted = true;
 
-      const auditRaw = await api.getAuditLogs(50);
+      const [auditRaw, healthRaw] = await Promise.all([
+        api.getAuditLogs(50),
+        api.getSystemHealth().catch(() => null),
+      ]);
+      if (healthRaw) setSystemHealth(healthRaw);
       const auditList = Array.isArray(auditRaw) ? auditRaw : auditRaw?.data;
       if (!Array.isArray(auditList)) {
         throw new Error('Respons rekam jejak tidak valid.');
@@ -952,6 +961,7 @@ export default function App() {
               handleManualScan={handleManualScan}
               isScanning={isScanning}
               auditLogs={auditLogs}
+              systemHealth={systemHealth}
             />
           )}
         </main>

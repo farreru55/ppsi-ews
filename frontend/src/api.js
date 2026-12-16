@@ -142,4 +142,6 @@ export const api = {
     request('/scans', { method: 'POST' }),
   getAuditLogs: (limit = 50) =>
     request(`/audit-logs?limit=${limit}`, { cache: 'no-store' }),
+  getSystemHealth: () =>
+    request('/audit-logs/health', { cache: 'no-store' }),
 };

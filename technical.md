@@ -30,7 +30,9 @@ Konfigurasi lokal dibaca dari `.env`; gunakan `.env.example` sebagai daftar vari
 - `DOSEN_WALI`: `/doswal/laporan-konseling` dan `/doswal/laporan-konseling/pdf`.
 - `DOSBING_TA`: `/dosbing/mahasiswa`, `/dosbing/bimbingan`, `/dosbing/bimbingan/:nim`, dan operasi konseling TA.
 - `KAPRODI` dan `SEKRETARIS_PIMPINAN`: `/analytics/ktw`.
+- `SEKRETARIS_PIMPINAN`: `/audit-logs`, `/audit-logs/health` (status dinamis Background Scanner dari `scan_run`, serta WhatsApp API & Email SMTP dari `notification_log` + env), `/scans`, dan `PUT /config` (menerima array `rules`, `{ rules: [...] }`, maupun objek key-value flat termasuk `BATAS_KUNING`, `BATAS_MERAH`, bobot pilar, `N_HARI`, dan `M_HARI`).
 - `GET /api/v1/reports/export?format=pdf` menghasilkan unduhan PDF. Endpoint ini saat ini hanya mendukung PDF; format lain mendapat respons `400`.
+- Integrasi notifikasi WhatsApp aktif menggunakan Fonnte API (`WHATSAPP_API_URL`, `WHATSAPP_API_TOKEN`) dengan fallback otomatis ke Email SMTP. Variabel `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_API_VERSION`, `WHATSAPP_TEMPLATE_NAME`, dan `WHATSAPP_TEMPLATE_LANG` juga disiapkan di `src/config/environment.ts` untuk opsi Meta WhatsApp Cloud API (sementara di-comment di `whatsapp.adapter.ts`).
 
 ## Laporan eksekutif Kaprodi
 
@@ -46,7 +48,8 @@ Gunakan posisi PDFKit eksplisit untuk setiap judul dan elemen grafik agar teks t
 
 ## Frontend dan pagination
 
-- `frontend/src/api.js` mengatur base URL, token, refresh token, request JSON, dan unduhan PDF.
+- `frontend/src/api.js` mengatur base URL, token, refresh token, request JSON, status kesehatan layanan (`getSystemHealth`), dan unduhan PDF.
+- Dashboard `AdminDashboard` (`SEKRETARIS_PIMPINAN`) menampilkan 3 kartu kesehatan layanan (Background Scanner, WhatsApp API, Email SMTP) secara dinamis dan memperbaruinya otomatis setelah pemindaian manual.
 - Dashboard tiap role hanya dirender untuk role yang sesuai.
 - `frontend/src/hooks/useTablePagination.js` menyediakan page size tetap 10 dan mengembalikan subset baris.
 - `frontend/src/components/TablePagination.jsx` menampilkan rentang data dan kontrol halaman.
