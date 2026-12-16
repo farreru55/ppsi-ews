@@ -26,11 +26,11 @@ export const env = {
 
   // Notifications
   WHATSAPP_API_URL: process.env.WHATSAPP_API_URL || 'https://api.fonnte.com/send',
-  WHATSAPP_API_TOKEN: process.env.WHATSAPP_API_TOKEN || 'mock_fonnte_token',
+  WHATSAPP_API_TOKEN: process.env.WHATSAPP_API_TOKEN || '',
 
-  SMTP_HOST: process.env.SMTP_HOST || 'smtp.mailtrap.io',
+  SMTP_HOST: process.env.SMTP_HOST || '',
   SMTP_PORT: parseInt(process.env.SMTP_PORT || '2525', 10),
   SMTP_USER: process.env.SMTP_USER || '',
   SMTP_PASS: process.env.SMTP_PASS || '',
-  SMTP_FROM: process.env.SMTP_FROM || 'ews-noreply@dinamika.ac.id',
+  SMTP_FROM: process.env.SMTP_FROM || '',
 };

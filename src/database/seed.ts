@@ -43,9 +43,9 @@ async function seedData() {
       `INSERT INTO mahasiswa (
          nim, nama, prodi_id, angkatan, semester, sisa_masa_studi, ipk,
          sks_lulus, poin_sskm, status_ukt, memblokir_pendaftaran,
-         presensi_terendah, email
+         presensi_terendah
        )
-       VALUES ($1, $2, $3, 2021, 8, $4, 3.20, 120, 100, $5, $6, $7, $8)
+       VALUES ($1, $2, $3, 2021, 8, $4, 3.20, 120, 100, $5, $6, $7)
        ON CONFLICT (nim) DO NOTHING`,
       [
         student.nim,
@@ -55,7 +55,6 @@ async function seedData() {
         student.statusUkt,
         student.memblokir,
         student.presensi,
-        `${student.nim}@student.dinamika.ac.id`,
       ]
     );
     const existingStudentUserRes = await query(

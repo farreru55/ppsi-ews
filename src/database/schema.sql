@@ -173,7 +173,19 @@ CREATE TABLE IF NOT EXISTS risk_score (
   UNIQUE (scan_id, nim)
 );
 
--- 12. Action Plan
+-- 12. Notification delivery log
+CREATE TABLE IF NOT EXISTS notification_log (
+  notif_id BIGSERIAL PRIMARY KEY,
+  risk_id BIGINT NOT NULL REFERENCES risk_score(risk_id),
+  penerima_user_id BIGINT NOT NULL REFERENCES users(user_id),
+  kanal VARCHAR(15) NOT NULL CHECK (kanal IN ('WHATSAPP', 'EMAIL')),
+  isi_pesan TEXT NOT NULL,
+  waktu_kirim TIMESTAMP NOT NULL DEFAULT NOW(),
+  status_kirim VARCHAR(30) NOT NULL CHECK (status_kirim IN ('TERKIRIM', 'GAGAL', 'FALLBACK_EMAIL_SENT')),
+  jml_percobaan SMALLINT NOT NULL DEFAULT 0
+);
+
+-- 13. Action Plan
 CREATE TABLE IF NOT EXISTS action_plan (
   plan_id BIGSERIAL PRIMARY KEY,
   nim VARCHAR(15) NOT NULL REFERENCES mahasiswa(nim),

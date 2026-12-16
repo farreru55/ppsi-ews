@@ -1,11 +1,9 @@
 import { query } from '../../config/database';
 import { WhatsAppAdapter } from '../../integrations/whatsapp/whatsapp.adapter';
 import { EmailAdapter } from '../../integrations/email/email.adapter';
+import { logger } from '../../utils/logger.util';
 
 export class NotificationService {
-  /**
-   * Mengirim notifikasi dengan mekanisme failover (WhatsApp -> Email) dan mencatat ke notification_log.
-   */
   static async sendNotificationWithFailover(
     riskId: number,
     userId: number,
@@ -14,46 +12,41 @@ export class NotificationService {
     subject: string,
     messageText: string
   ) {
-    let kanal: 'WHATSAPP' | 'EMAIL' = 'WHATSAPP';
-    let statusKirim: 'TERKIRIM' | 'GAGAL' | 'FALLBACK_EMAIL_SENT' = 'TERKIRIM';
-    let attempts = 1;
+    let kanal: 'WHATSAPP' | 'EMAIL' = toPhone ? 'WHATSAPP' : 'EMAIL';
+    let statusKirim: 'TERKIRIM' | 'GAGAL' | 'FALLBACK_EMAIL_SENT' = 'GAGAL';
+    let attempts = 0;
 
-    // 1. Coba kirim via WhatsApp jika nomor tersedia
-    let waSuccess = false;
     if (toPhone) {
+      attempts++;
       const waRes = await WhatsAppAdapter.sendMessage(toPhone, messageText);
       if (waRes.success) {
-        waSuccess = true;
-      }
-    }
-
-    if (!waSuccess) {
-      // 2. Failover ke Email (BRL-10, FR4)
-      attempts++;
-      if (toEmail) {
-        const emailRes = await EmailAdapter.sendEmail(
-          toEmail,
-          subject,
-          `<div style="font-family:sans-serif;padding:16px;">
-            <h2>${subject}</h2>
-            <p>${messageText.replace(/\n/g, '<br/>')}</p>
-            <hr/>
-            <p><small>Sistem Early Warning System (EWS) - Universitas Dinamika</small></p>
-          </div>`
-        );
-
-        if (emailRes.success) {
-          statusKirim = 'FALLBACK_EMAIL_SENT';
-          kanal = 'EMAIL';
-        } else {
-          statusKirim = 'GAGAL';
-        }
+        statusKirim = 'TERKIRIM';
       } else {
-        statusKirim = 'GAGAL';
+        logger.warn('WhatsApp gagal; mencoba fallback ke email.', waRes.error);
       }
     }
 
-    // 3. Catat ke notification_log
+    if (statusKirim !== 'TERKIRIM' && toEmail) {
+      kanal = 'EMAIL';
+      attempts++;
+      const emailRes = await EmailAdapter.sendEmail(
+        toEmail,
+        subject,
+        `<div style="font-family:sans-serif;padding:16px;">
+          <h2>${this.escapeHtml(subject)}</h2>
+          <p>${this.escapeHtml(messageText).replace(/\n/g, '<br/>')}</p>
+          <hr/>
+          <p><small>Sistem Early Warning System (EWS) - Universitas Dinamika</small></p>
+        </div>`
+      );
+
+      if (emailRes.success) {
+        statusKirim = 'FALLBACK_EMAIL_SENT';
+      } else {
+        logger.error('Fallback email gagal.', emailRes.error);
+      }
+    }
+
     const logRes = await query(
       `INSERT INTO notification_log (risk_id, penerima_user_id, kanal, isi_pesan, waktu_kirim, status_kirim, jml_percobaan)
        VALUES ($1, $2, $3, $4, NOW(), $5, $6)
@@ -62,6 +55,19 @@ export class NotificationService {
     );
 
     return logRes.rows[0];
+  }
+
+  private static escapeHtml(value: string): string {
+    return value.replace(/[&<>"']/g, (character) => {
+      const entities: Record<string, string> = {
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      };
+      return entities[character];
+    });
   }
 
   static async getNotificationLogs(limit = 50, offset = 0) {

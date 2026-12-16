@@ -1,5 +1,6 @@
 import { query } from '../../config/database';
-import { recordAuditLog } from '../../utils/logger.util';
+import { NotificationService } from '../notifications/notification.service';
+import { logger, recordAuditLog } from '../../utils/logger.util';
 
 export class RiskService {
   /**
@@ -27,9 +28,11 @@ export class RiskService {
     }
 
     const mhsRes = await query(`
-      SELECT m.*, ta.hari_tanpa_bimbingan, ta.jml_perpanjangan, ta.bimbingan_terverifikasi
+      SELECT m.*, u.user_id AS student_user_id,
+             ta.hari_tanpa_bimbingan, ta.jml_perpanjangan, ta.bimbingan_terverifikasi
       FROM mahasiswa m
       LEFT JOIN tugas_akhir ta ON m.nim = ta.nim
+      LEFT JOIN users u ON u.nim = m.nim AND u.is_aktif = TRUE
       WHERE m.status_aktif = true
     `);
 
@@ -90,7 +93,7 @@ export class RiskService {
 
       // Ambil skor sebelumnya untuk perubahan_skor
       const prevRes = await query(
-        `SELECT skor_total FROM risk_score WHERE nim = $1 ORDER BY tgl_hitung DESC LIMIT 1`,
+        `SELECT skor_total, status FROM risk_score WHERE nim = $1 ORDER BY tgl_hitung DESC, risk_id DESC LIMIT 1`,
         [m.nim]
       );
       const prevSkor = prevRes.rows[0] ? parseFloat(prevRes.rows[0].skor_total) : skorTotal;
@@ -105,11 +108,41 @@ export class RiskService {
       if (m.poin_sskm < 100) pemicuList.push(`SSKM ${m.poin_sskm}/100`);
       const pemicuUtama = pemicuList.length > 0 ? pemicuList.join(' & ') : 'Terpantau aman';
 
-      await query(
+      const riskInsertRes = await query(
         `INSERT INTO risk_score (scan_id, nim, skor_ta, skor_akademik, skor_sskm, skor_keuangan, skor_total, perubahan_skor, status, pemicu_utama, tgl_hitung)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
+         RETURNING risk_id`,
         [scanId, m.nim, skorTa, skorAkad, skorSskm, skorKeu, skorTotal, perubahanSkor, status, pemicuUtama]
       );
+
+      const previousStatus = prevRes.rows[0]?.status;
+      if (
+        previousStatus &&
+        previousStatus !== status &&
+        (status === 'KUNING' || status === 'MERAH')
+      ) {
+        if (!m.student_user_id) {
+          logger.warn(`Notifikasi risiko tidak dikirim untuk NIM ${m.nim}: akun mahasiswa tidak ditemukan.`);
+        } else {
+          const subject = `Peringatan EWS: status risiko ${status}`;
+          const message = [
+            `Halo ${m.nama},`,
+            '',
+            `Status risiko kelulusanmu berubah dari ${previousStatus} menjadi ${status}.`,
+            `Skor risiko: ${skorTotal}/100.`,
+            `Pemicu: ${pemicuUtama}.`,
+            'Silakan masuk ke dashboard EWS untuk melihat detail dan tindak lanjut.',
+          ].join('\n');
+          await NotificationService.sendNotificationWithFailover(
+            Number(riskInsertRes.rows[0].risk_id),
+            Number(m.student_user_id),
+            m.no_wa || null,
+            m.email || null,
+            subject,
+            message
+          );
+        }
+      }
     }
 
     await query(

@@ -156,6 +156,11 @@ Stack Docker terdiri dari PostgreSQL, backend API, dan frontend Nginx. Untuk dem
    ```powershell
    Copy-Item .env.docker.example .env.docker
    ```
+   Untuk notifikasi nyata, isi `WHATSAPP_API_TOKEN` dengan token Fonnte dan lengkapi kredensial `SMTP_*`. Penerima adalah mahasiswa terkait; kirim hanya saat status berubah ke KUNING atau MERAH, bukan pada scan pertama atau scan berulang dengan status sama. Isi `no_wa` dan `email` mahasiswa dengan kontak yang kamu kontrol sebelum mengaktifkan scan risiko.
+   Setelah mengubah `.env.docker`, muat ulang konfigurasi backend:
+   ```powershell
+   docker compose --env-file .env.docker up -d --force-recreate backend
+   ```
 2. Build dan jalankan seluruh layanan. Migrasi skema berjalan otomatis:
    ```powershell
    docker compose --env-file .env.docker up -d --build
