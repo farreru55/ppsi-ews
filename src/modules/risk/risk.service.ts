@@ -76,9 +76,15 @@ export class RiskService {
       );
 
       let status: 'HIJAU' | 'KUNING' | 'MERAH' = 'HIJAU';
-      if (skorTotal >= cfg.BATAS_MERAH || m.memblokir_pendaftaran || m.sisa_masa_studi <= 1) {
+      if (skorTotal >= cfg.BATAS_MERAH || m.sisa_masa_studi <= 1) {
         status = 'MERAH';
-      } else if (skorTotal >= cfg.BATAS_KUNING) {
+      } else if (
+        skorTotal >= cfg.BATAS_KUNING ||
+        m.sisa_masa_studi <= 2 ||
+        m.presensi_terendah < 75 ||
+        hariMacet > 30 ||
+        (m.status_ukt === 'MENUNGGAK' && m.memblokir_pendaftaran)
+      ) {
         status = 'KUNING';
       }
 

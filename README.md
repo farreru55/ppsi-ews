@@ -133,7 +133,7 @@ Mahasiswa aktif yang memiliki data tugas akhir dibagi rata ke dua akun DOSBING b
    ```bash
    npm run seed
    ```
-   Seeder tidak menambah atau mengubah baris `mahasiswa`. Seeder memakai mahasiswa aktif yang sudah terhubung ke akun `mahasiswa`; akun tersebut harus tersedia sebelum seeding.
+   Seeder menambahkan akun dan profil demo yang belum ada sesuai daftar akun di bawah. Profil mahasiswa yang sudah ada tidak ditimpa. Akun mahasiswa baru memakai kata sandi `password123`; seeder tetap memerlukan akun `mahasiswa` yang terhubung ke mahasiswa aktif.
 5. Jalankan server pengembangan:
    ```bash
    npm run dev
@@ -150,29 +150,29 @@ Mahasiswa aktif yang memiliki data tugas akhir dibagi rata ke dua akun DOSBING b
 
 ### Menjalankan dengan Docker Compose
 
-Stack Docker terdiri dari PostgreSQL, backend API, dan frontend Nginx. Data database saat ini disalin ke volume Docker baru; database Laragon sumber tidak diubah.
+Stack Docker terdiri dari PostgreSQL, backend API, dan frontend Nginx. Untuk demo baru, database berjalan terpisah di volume Docker dan tidak menyentuh database Laragon.
 
 1. Salin template konfigurasi dan ganti seluruh secret placeholder dengan nilai acak lokal:
    ```powershell
    Copy-Item .env.docker.example .env.docker
    ```
-2. Nyalakan database Docker saja, lalu salin database lokal `ews_db`:
-   ```powershell
-   docker compose --env-file .env.docker up -d db
-   .\scripts\restore-current-db-to-docker.ps1
-   ```
-   Script membutuhkan `.env` lokal dan `pg_dump.exe`; file dump sementara dihapus setelah proses.
-3. Build dan jalankan seluruh layanan:
+2. Build dan jalankan seluruh layanan. Migrasi skema berjalan otomatis:
    ```powershell
    docker compose --env-file .env.docker up -d --build
    ```
-4. Buka frontend di `http://localhost:8080`. API tersedia di `http://localhost:5001`; PostgreSQL Docker untuk DBeaver di `localhost:5433`.
+3. Isi database dengan data demo:
+   ```powershell
+   docker compose --env-file .env.docker exec backend node dist/database/seed.js
+   ```
+4. Buka frontend di `http://localhost:8080` dan masuk dengan akun `mahasiswa` / `password123`. API tersedia di `http://localhost:5001`; PostgreSQL Docker untuk DBeaver di `localhost:5433`.
 5. Untuk menghentikan layanan tanpa menghapus data:
    ```powershell
    docker compose --env-file .env.docker down
    ```
 
 Volume `ews_postgres_data` dipertahankan saat container dihentikan. Jangan gunakan `docker compose down -v` kecuali memang ingin menghapus database Docker.
+
+Untuk memakai database lokal yang sudah ada, siapkan `.env` beserta kredensial PostgreSQL lokal dan `pg_dump.exe`, lalu jalankan `docker compose --env-file .env.docker up -d db` diikuti `.\scripts\restore-current-db-to-docker.ps1`. Setelah itu, jalankan build dan start pada langkah 2, lalu buka frontend pada langkah 4. Lewati seeding demo pada langkah 3 kecuali memang ingin menambahkan data demo ke salinan database. Restore hanya menyalin data ke volume Docker.
 
 ---
 

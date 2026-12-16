@@ -29,6 +29,62 @@ async function seedData() {
 
   const passwordHash = await bcrypt.hash('password123', 10);
 
+  const demoStudents = [
+    { nim: '24410100007', username: 'mahasiswa', nama: 'Michael Christopher', sisaMasaStudi: 6, presensi: 90, statusUkt: 'LUNAS', memblokir: false, hariTanpaBimbingan: 0 },
+    { nim: '26410105001', username: '26410105001', nama: 'Bagus Tilas Mahasiswa', sisaMasaStudi: 6, presensi: 90, statusUkt: 'LUNAS', memblokir: false, hariTanpaBimbingan: 0 },
+    { nim: '24410100016', username: '24410100016', nama: 'Farrel Endra A.', sisaMasaStudi: 2, presensi: 90, statusUkt: 'LUNAS', memblokir: false, hariTanpaBimbingan: 0 },
+    { nim: '24410100013', username: '24410100013', nama: 'Novian Ardi Z.', sisaMasaStudi: 6, presensi: 70, statusUkt: 'LUNAS', memblokir: false, hariTanpaBimbingan: 0 },
+    { nim: '24410100015', username: '24410100015', nama: 'Dimitri Yusuf P.', sisaMasaStudi: 6, presensi: 90, statusUkt: 'LUNAS', memblokir: false, hariTanpaBimbingan: 45 },
+    { nim: '24410100017', username: '24410100017', nama: 'Rafi Firdaus F.', sisaMasaStudi: 6, presensi: 90, statusUkt: 'MENUNGGAK', memblokir: true, hariTanpaBimbingan: 0 },
+  ];
+
+  for (const student of demoStudents) {
+    await query(
+      `INSERT INTO mahasiswa (
+         nim, nama, prodi_id, angkatan, semester, sisa_masa_studi, ipk,
+         sks_lulus, poin_sskm, status_ukt, memblokir_pendaftaran,
+         presensi_terendah, email
+       )
+       VALUES ($1, $2, $3, 2021, 8, $4, 3.20, 120, 100, $5, $6, $7, $8)
+       ON CONFLICT (nim) DO NOTHING`,
+      [
+        student.nim,
+        student.nama,
+        prodiId,
+        student.sisaMasaStudi,
+        student.statusUkt,
+        student.memblokir,
+        student.presensi,
+        `${student.nim}@student.dinamika.ac.id`,
+      ]
+    );
+    const existingStudentUserRes = await query(
+      `SELECT user_id, username, nim FROM users WHERE nim = $1 OR username = $2`,
+      [student.nim, student.username]
+    );
+    const conflictingUsername = existingStudentUserRes.rows.find(
+      (user) => user.username === student.username && user.nim !== student.nim
+    );
+    if (conflictingUsername) {
+      throw new Error(`Username demo ${student.username} sudah dipakai akun lain.`);
+    }
+    const existingStudentUser = existingStudentUserRes.rows.find((user) => user.nim === student.nim);
+    const studentUserId = existingStudentUser
+      ? existingStudentUser.user_id
+      : (
+          await query(
+            `INSERT INTO users (username, password_hash, nama, nim, prodi_id)
+             VALUES ($1, $2, $3, $4, $5)
+             RETURNING user_id`,
+            [student.username, passwordHash, student.nama, student.nim, prodiId]
+          )
+        ).rows[0].user_id;
+    await query(
+      `INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+      [studentUserId, roleMap['MAHASISWA']]
+    );
+  }
+
   // 3. Dosen
   const dosenList = [
     { nidn: '0701018501', nama: 'Bagus Tilas Hidayatullah, S.Kom., M.Kom.', username: 'doswal', roles: ['DOSEN_WALI'] },
@@ -70,7 +126,7 @@ async function seedData() {
   );
   await query(`INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [sekpimRes.rows[0].user_id, roleMap['SEKRETARIS_PIMPINAN']]);
 
-  // Use the existing student linked to the demo account; never seed student profiles.
+  // Use the seeded active student account as the anchor for shared demo activity.
   const demoStudentRes = await query(`
     SELECT m.nim
     FROM mahasiswa m
@@ -96,18 +152,25 @@ async function seedData() {
     { urutan: 6, tahap: 'Yudisium', ket: 'Syarat: Bebas Pustaka, TOEFL, SSKM' },
   ];
 
-  await query(
-    `INSERT INTO relasi_bimbingan (nim, nidn, jenis, is_aktif)
-     VALUES ($1, '0701018501', 'DOSEN_WALI', true)
-     ON CONFLICT DO NOTHING`,
-    [demoStudentNim]
-  );
-  await query(
-    `INSERT INTO tugas_akhir (nim, judul, jml_perpanjangan, bimbingan_terverifikasi, bimbingan_minimal, hari_tanpa_bimbingan)
-     VALUES ($1, 'Tugas Akhir Mahasiswa', 0, 0, 8, 0)
-     ON CONFLICT (nim) DO NOTHING`,
-    [demoStudentNim]
-  );
+  for (const student of demoStudents) {
+    const doswalNidn = student.nim === '24410100016' ? '0702028602' : '0701018501';
+    await query(
+      `INSERT INTO relasi_bimbingan (nim, nidn, jenis, is_aktif)
+       SELECT $1::varchar, $2::varchar, 'DOSEN_WALI', TRUE
+       WHERE NOT EXISTS (
+         SELECT 1 FROM relasi_bimbingan
+         WHERE nim = $1::varchar AND nidn = $2::varchar
+           AND jenis = 'DOSEN_WALI' AND is_aktif = TRUE
+       )`,
+      [student.nim, doswalNidn]
+    );
+    await query(
+      `INSERT INTO tugas_akhir (nim, judul, jml_perpanjangan, bimbingan_terverifikasi, bimbingan_minimal, hari_tanpa_bimbingan)
+       VALUES ($1, $2, 0, 0, 8, $3)
+       ON CONFLICT (nim) DO NOTHING`,
+      [student.nim, `Tugas Akhir ${student.nama}`, student.hariTanpaBimbingan]
+    );
+  }
   const taRes = await query(`SELECT ta_id FROM tugas_akhir WHERE nim = $1`, [demoStudentNim]);
   const demoTaId: string = taRes.rows[0].ta_id;
 
@@ -140,24 +203,29 @@ async function seedData() {
     });
   }
 
-  for (const t of tahapList) {
-    await query(
-      `INSERT INTO ta_milestone (ta_id, urutan, tahap, status, durasi, keterangan)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       ON CONFLICT (ta_id, urutan) DO NOTHING`,
-      [demoTaId, t.urutan, t.tahap, t.urutan === 1 ? 'AKTIF' : 'MENUNGGU', '-', t.ket]
-    );
+  for (const student of demoStudents) {
+    const studentTaRes = await query(`SELECT ta_id FROM tugas_akhir WHERE nim = $1`, [student.nim]);
+    for (const t of tahapList) {
+      await query(
+        `INSERT INTO ta_milestone (ta_id, urutan, tahap, status, durasi, keterangan)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (ta_id, urutan) DO NOTHING`,
+        [studentTaRes.rows[0].ta_id, t.urutan, t.tahap, t.urutan === 1 ? 'AKTIF' : 'MENUNGGU', '-', t.ket]
+      );
+    }
   }
 
-  const existingAp = await query(`SELECT COUNT(*) FROM action_plan WHERE nim = $1`, [demoStudentNim]);
-  if (parseInt(existingAp.rows[0].count, 10) === 0) {
-    await query(
-      `INSERT INTO action_plan (nim, judul, deskripsi, tag, tag_type, selesai) VALUES
-       ($1, 'Jadwalkan bimbingan TA', 'Hubungi dosen pembimbing untuk sesi bimbingan rutin berikutnya', 'Prioritas tinggi', 'danger', false),
-       ($1, 'Selesaikan minimal 8 sesi bimbingan', 'Penuhi syarat bimbingan terverifikasi untuk daftar Semhas/Sidang', '14 hari', 'warning', false),
-       ($1, 'Lengkapi 100 poin SSKM', 'Ikuti kegiatan kemahasiswaan atau seminar terverifikasi prodi', '30 hari', 'warning', false)`,
-      [demoStudentNim]
-    );
+  for (const student of demoStudents) {
+    const existingAp = await query(`SELECT COUNT(*) FROM action_plan WHERE nim = $1`, [student.nim]);
+    if (parseInt(existingAp.rows[0].count, 10) === 0) {
+      await query(
+        `INSERT INTO action_plan (nim, judul, deskripsi, tag, tag_type, selesai) VALUES
+         ($1, 'Jadwalkan bimbingan TA', 'Hubungi dosen pembimbing untuk sesi bimbingan rutin berikutnya', 'Prioritas tinggi', 'danger', false),
+         ($1, 'Selesaikan minimal 8 sesi bimbingan', 'Penuhi syarat bimbingan terverifikasi untuk daftar Semhas/Sidang', '14 hari', 'warning', false),
+         ($1, 'Lengkapi 100 poin SSKM', 'Ikuti kegiatan kemahasiswaan atau seminar terverifikasi prodi', '30 hari', 'warning', false)`,
+        [student.nim]
+      );
+    }
   }
 
   // 5. Counseling dan bimbingan lintas triwulan untuk data demo

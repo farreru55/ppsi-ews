@@ -854,7 +854,7 @@ export default function App() {
       ======================================================================== */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar */}
-        <header className="h-16 bg-white/90 backdrop-blur border-b border-slate-200/80 px-4 sm:px-8 flex items-center justify-between sticky top-0 z-10">
+        <header className="h-16 bg-white border-b border-slate-200/80 px-4 sm:px-8 flex items-center justify-between sticky top-0 z-30">
           <div className="flex items-center gap-2.5 text-slate-400 text-sm">
             <Search className="w-4 h-4" />
             <span className="truncate">Early Warning System Kelulusan Mahasiswa</span>
