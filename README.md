@@ -1,6 +1,7 @@
-# Early Warning System (EWS) Keterlambatan Kelulusan Mahasiswa - Backend REST API
+# Early Warning System (EWS) Keterlambatan Kelulusan Mahasiswa
 
-Backend REST API untuk sistem pendukung keputusan (Decision Support System) **Early Warning System (EWS) Keterlambatan Kelulusan Mahasiswa** Universitas Dinamika berbasis **Node.js + Express.js + TypeScript + PostgreSQL**, 
+Sistem pendukung keputusan (*Decision Support System*) **Early Warning System (EWS) Keterlambatan Kelulusan Mahasiswa** Universitas Dinamika berbasis **Node.js + Express.js + TypeScript + PostgreSQL** (backend REST API) dan **React + Vite + Tailwind CSS** (frontend).
+
 ---
 
 ## 1. Fitur Utama
@@ -13,15 +14,23 @@ Backend REST API untuk sistem pendukung keputusan (Decision Support System) **Ea
   - **BRL-04**: `skor_total >= BATAS_MERAH` atau sisa masa studi $\le 1$ semester $\rightarrow$ **Merah/Red Alert** otomatis.
   - **BRL-09**: Sisa masa studi $\le 2$ semester $\rightarrow$ minimal **Kuning**.
   - **BRL-05, BRL-06, BRL-08**: Bimbingan macet $> 30$ hari, presensi $< 75\%$, atau tunggakan UKT yang memblokir ujian/sidang $\rightarrow$ minimal **Kuning**.
-- **Pelacakan Milestone TA & Deteksi Kemacetan (FR3, BRL-05)**:
+- **Pelacakan Milestone TA, Jadwal Bimbingan & Kartu Bimbingan (FR3, BRL-05)**:
   - Pelacakan 6 tahap berurutan (tidak boleh melompat/mundur): Proposal $\rightarrow$ Sempro $\rightarrow$ Bimbingan $\rightarrow$ Semhas $\rightarrow$ Sidang $\rightarrow$ Yudisium.
+  - Pencatatan sesi bimbingan TA dilengkapi **jam mulai – jam selesai** (`jam_mulai`, `jam_selesai`), topik/materi, catatan revisi, serta status pembaruan milestone.
   - Validasi syarat minimal 8 bimbingan terverifikasi (penambah skor risiko aktif bila bimbingan $< 4$ sesi).
   - Deteksi bimbingan macet/pasif $> 30$ hari dihitung dinamis dari tanggal `bimbingan_log` terakhir, serta *recalculate* skor otomatis setelah sesi bimbingan dicatat.
+  - Ekspor **Kartu Bimbingan Tugas Akhir (PDF)** yang terintegrasi dengan laporan dan diadaptasi dari template resmi Universitas Dinamika (tanpa kolom tanda tangan mahasiswa/paraf dosen, kolom disesuaikan dengan data aplikasi).
+- **Ekspor Laporan PDF untuk Seluruh 5 Peran Pengguna**:
+  - **Mahasiswa**: Laporan Status Kelulusan & Progres EWS Pribadi (4 pilar, milestone, checklist yudisium, action plan, konseling, serta lampiran terintegrasi Kartu Bimbingan TA) dan unduhan standalone Kartu Bimbingan TA.
+  - **Dosen Pembimbing TA (`DOSBING_TA`)**: Laporan Bimbingan TA Terintegrasi (rekap progres seluruh mahasiswa bimbingan aktif, riwayat konseling TA, dan halaman Kartu Bimbingan TA untuk setiap mahasiswa bimbingan aktif) serta unduhan Kartu Bimbingan TA per mahasiswa.
+  - **Dosen Wali (`DOSEN_WALI`)**: Laporan Perwalian & Konseling Triwulanan (KPI cakupan konseling, daftar prioritas mahasiswa berisiko Kuning/Merah tanpa nominal UKT, rekap konseling triwulan, dan pengesahan ganda Dosen Wali & Kaprodi).
+  - **Kaprodi (`KAPRODI`)**: Laporan Eksekutif Kesehatan KTW & Bottleneck TA (grafik vektor distribusi risiko, bottleneck TA, dan tren KTW per semester; sebaran risiko per angkatan; analisis faktor pemicu utama; daftar kasus eskalasi & keputusan prodi; serta daftar mahasiswa Red Alert).
+  - **Sekretaris Pimpinan (`SEKRETARIS_PIMPINAN`)**: Laporan Tata Kelola, Kesehatan Sistem & Audit EWS (kesehatan Background Scanner, WhatsApp API & Email SMTP failover; ringkasan cakupan lintas prodi; parameter aturan aktif; 10 eksekusi pemindaian terakhir; rekap kategori & tabel *append-only* audit log) serta shortcut Laporan Eksekutif KTW institusi.
 - **Monitoring Akademik & Presensi (FR11, FR12, BRL-06)**:
   - Peringatan dini presensi perkuliahan $< 75\%$, nilai E, IPK $< 2.75$, dan skor TOEFL $< 450$.
   - Checklist Yudisium otomatis: Bebas nilai E, skor TOEFL $\ge 450$, minimal 8x bimbingan, SSKM $\ge 100$, dan Bebas Pustaka.
 - **Privasi Keuangan (BRL-14)**:
-  - Sistem hanya mengembalikan status `LUNAS` atau `MENUNGGAK` (serta status memblokir pendaftaran) tanpa pernah menampilkan nominal rupiah.
+  - Sistem hanya mengembalikan status `LUNAS` atau `MENUNGGAK` (serta status memblokir pendaftaran) tanpa pernah menampilkan nominal rupiah, baik di UI maupun seluruh laporan PDF.
 - **Eskalasi Berjenjang (BRL-11)**:
   - Evaluasi berkala menggunakan parameter `N_HARI` (default 3 hari) dan `M_HARI` (default 14 hari) untuk antrean eskalasi mahasiswa `MERAH`/`KUNING` ke Kaprodi.
 - **Notifikasi Multi-Kanal dengan Failover (BRL-10, FR4)**:
@@ -38,15 +47,17 @@ Backend REST API untuk sistem pendukung keputusan (Decision Support System) **Ea
 ## 2. Struktur Proyek
 
 ```
-backend/
+ppsi-ews/
 ├── src/
+│   ├── assets/
+│   │   └── logo-undika.png         # Logo resmi Universitas Dinamika untuk header & Kartu Bimbingan PDF
 │   ├── config/
 │   │   ├── database.ts             # Pool koneksi pg & query helper
 │   │   └── environment.ts          # Typed environment variables
 │   ├── database/
 │   │   ├── schema.sql              # Skema idempoten: 18 tabel, 7 indeks, & 3 trigger append-only
 │   │   ├── migrate.ts              # Script eksekusi DDL migrasi
-│   │   └── seed.ts                 # Seeder demo 5 peran dan log konseling/bimbingan lintas triwulan
+│   │   └── seed.ts                 # Seeder komprehensif 1 tahun (57+ akun, 46 mhs, 4 triwulan, 12 scan)
 │   ├── middlewares/
 │   │   ├── auth.middleware.ts      # Verifikasi JWT bearer token
 │   │   ├── role.middleware.ts      # Verifikasi peran RBAC
@@ -56,9 +67,9 @@ backend/
 │   │   └── error.middleware.ts     # Global error handler
 │   ├── modules/
 │   │   ├── auth/                   # Login, refresh token, profil akun
-│   │   ├── students/               # Detail risiko mhs, advisees dosen wali
-│   │   ├── doswal/                 # Laporan konseling triwulanan dan PDF Dosen Wali
-│   │   ├── dosbing/                # Daftar mahasiswa TA dan log bimbingan
+│   │   ├── students/               # Detail risiko mhs, advisees dosen wali, laporan EWS & Kartu Bimbingan mhs
+│   │   ├── doswal/                 # Laporan perwalian & konseling triwulanan (JSON & PDF)
+│   │   ├── dosbing/                # Mahasiswa bimbingan TA, log bimbingan (dengan jam), laporan terintegrasi & Kartu Bimbingan PDF
 │   │   ├── risk/                   # Multi-Factor Risk Scoring Engine
 │   │   ├── milestones/             # Tracking tahap TA & log bimbingan
 │   │   ├── academic/               # Presensi, IPK, SKS, nilai E, TOEFL, yudisium
@@ -67,52 +78,59 @@ backend/
 │   │   ├── action-plans/           # Action plan AI/Dosen & update status mhs
 │   │   ├── notifications/          # Notifikasi failover WA -> Email
 │   │   ├── escalations/            # Antrean eskalasi N=3 dan M=14 hari
-│   │   ├── analytics/              # Agregat KTW prodi & ekspor laporan PDF/Excel
-│   │   ├── configuration/          # Konfigurasi bobot, threshold, aturan per prodi
-│   │   └── audit/                  # Riwayat audit log sistem (append-only)
+│   │   ├── analytics/              # Agregat KTW prodi & laporan eksekutif PDF (grafik vektor + tabel analitik)
+│   │   ├── configuration/          # Konfigurasi bobot, threshold, jadwal scan, & eskalasi
+│   │   └── audit/                  # Riwayat audit log (append-only), health check, & laporan tata kelola PDF
 │   ├── jobs/
 │   │   ├── scan.job.ts             # Scheduler pemindaian otomatis berkala
 │   │   └── escalation.job.ts       # Scheduler evaluasi eskalasi harian
 │   ├── integrations/
-│   │   ├── whatsapp/               # Adapter gateway WhatsApp
+│   │   ├── whatsapp/               # Adapter gateway WhatsApp (Fonnte)
 │   │   ├── email/                  # Adapter SMTP Nodemailer
 │   │   └── ai-advisor/             # Dispatcher webhook AI Advisor (HMAC-SHA256)
 │   ├── utils/
 │   │   ├── jwt.util.ts
 │   │   ├── hmac.util.ts
+│   │   ├── pdf-report.util.ts      # Helper kop resmi, KPI card, tabel rapi, & renderer Kartu Bimbingan TA
 │   │   ├── response.util.ts
 │   │   └── logger.util.ts
 │   ├── app.ts                      # Express app setup
 │   ├── server.ts                   # Server bootstrap & cron initializer
-│   └── test-api.ts                 # Automated test suite (33 skenario pengujian)
+│   └── test-api.ts                 # Automated test suite
+├── frontend/                       # Aplikasi React + Vite + Tailwind CSS (5 dashboard role)
+├── docs/                           # Dokumen BRD, Proposal, SRS, SDD, QA, & template Kartu Bimbingan
+├── scripts/                        # Utilitas migrasi database lokal ke Docker
 ├── .env.example
-├── .env
+├── docker-compose.yml
+├── Dockerfile
 ├── package.json
 └── tsconfig.json
 ```
 
 ---
 
-## 3. Akun Pengguna untuk Pengujian
+## 3. Akun Pengguna untuk Pengujian (Seeder 1 Tahun)
 
-Semua akun di bawah menggunakan kata sandi: `password123`
+Semua akun demo menggunakan kata sandi: `password123`. Dua digit awal NIM mahasiswa merepresentasikan tahun angkatan (misal `24...` = Angkatan `2024`, `20...` = Angkatan `2020`).
 
-| Username | Peran | Deskripsi |
-|---|---|---|
-| `sekpim` | `SEKRETARIS_PIMPINAN` | Konfigurasi rule, pemindaian, dan audit sistem |
-| `kaprodi.si` | `KAPRODI` | Dr. Hendra Wijaya, M.Kom (Kaprodi S1 SI) |
-| `doswal` | `DOSEN_WALI` | Bagus Tilas Hidayatullah (Dosen Wali) |
-| `doswal.diana` | `DOSEN_WALI` | Diana Rahmawati, S.T., M.T. (Dosen Wali) |
-| `dosbing` | `DOSBING_TA` | Rizky Pratama (Dosen Pembimbing TA) |
-| `dosbing2` | `DOSBING_TA` | Dosen Pembimbing Demo 2 (NIDN demo `9999999999`) |
-| `26410105001` | `MAHASISWA` | Bagus Tilas Mahasiswa |
-| `mahasiswa` | `MAHASISWA` | Michael Christopher (NIM `24410100007`; login dengan username atau NIM) |
-| `24410100016` | `MAHASISWA` | Farrel Endra A. (Status **KUNING** / BRL-09 Sisa studi $\le 2$ sem) |
-| `24410100013` | `MAHASISWA` | Novian Ardi Z. (Status **KUNING** / BRL-06 Presensi $< 75\%$) |
-| `24410100015` | `MAHASISWA` | Dimitri Yusuf P. (Status **KUNING** / BRL-05 Bimbingan macet 45 hari) |
-| `24410100017` | `MAHASISWA` | Rafi Firdaus F. (Status **KUNING** / BRL-08 Tunggakan UKT blokir sidang) |
+| Peran | Jumlah | Username Demo | Keterangan |
+|---|---|---|---|
+| `SEKRETARIS_PIMPINAN` | 1 | `sekpim` | Konfigurasi aturan, pemindaian, kesehatan layanan, & laporan audit sistem |
+| `KAPRODI` | 1 | `kaprodi.si` | Dr. Hendra Wijaya, M.Kom. (Kaprodi S1 SI) |
+| `DOSEN_WALI` | 5 | `doswal`, `doswal.diana`, `doswal.arif`, `doswal.sinta`, `doswal.budi` | Masing-masing membimbing 8–11 mahasiswa aktif dengan konseling lintas Triwulan I–IV |
+| `DOSBING_TA` | 5 | `dosbing`, `dosbing2`, `dosbing3`, `dosbing4`, `dosbing5` | Masing-masing membimbing 8–11 mahasiswa TA aktif (0–10 sesi bimbingan dengan jam mulai–selesai) |
+| `MAHASISWA` | 46 | `mahasiswa` (`24410100007`), `mhs.baru` (`23410100099`), serta 44 NIM lainnya (`19...` s.d. `26...`) | Mencakup 43 aktif dipindai (HIJAU, KUNING, MERAH lintas pemicu & 6 tahap TA), 1 aktif `BELUM_DIPINDAI` (`mhs.baru`), dan 2 nonaktif (alumni & cuti) |
 
-Mahasiswa aktif yang memiliki data tugas akhir dibagi rata ke dua akun DOSBING berdasarkan urutan NIM.
+Contoh akun mahasiswa dengan skenario kunci:
+- `mahasiswa` (`24410100007`, Angkatan 2024) — Michael Christopher (Status **KUNING**, bimbingan macet, 1 nilai E, TOEFL & SSKM kurang).
+- `26410105001` (Angkatan 2026) — Bagus Tilas Mahasiswa (Status **HIJAU**, tahap Yudisium, >= 8 bimbingan, bebas pustaka).
+- `24410100016` (Angkatan 2024) — Farrel Endra A. (Status **KUNING**, sisa studi $\le 2$ semester / BRL-09).
+- `24410100013` (Angkatan 2024) — Novian Ardi Z. (Status **KUNING**, presensi $< 75\%$ / BRL-06).
+- `24410100015` (Angkatan 2024) — Dimitri Yusuf P. (Status **MERAH**, bimbingan macet $> 40$ hari & perpanjangan TA).
+- `24410100017` (Angkatan 2024) — Rafi Firdaus F. (Status **KUNING**, tunggakan UKT memblokir pendaftaran / BRL-08).
+- `19410100004` (Angkatan 2019) — Aditya Prakoso (Status **MERAH**, sisa studi 1 semester, macet 92 hari, 2 nilai E, eskalasi aktif).
+- `20410100019` (Angkatan 2020) — Galih Ramadhan (Status **MERAH**, 0 sesi bimbingan TA untuk uji Kartu Bimbingan kosong).
+- `mhs.baru` (`23410100099`, Angkatan 2023) — Raka Pratama Wijaya (Status **`BELUM_DIPINDAI`**).
 
 ---
 
@@ -122,62 +140,56 @@ Mahasiswa aktif yang memiliki data tugas akhir dibagi rata ke dua akun DOSBING b
 - Node.js v18+ (teruji pada Node.js v26)
 - PostgreSQL 14+ (teruji pada PostgreSQL 18 di `localhost:5432`)
 
-### Langkah Menjalankan:
+### Langkah Menjalankan (Lokal):
 1. Pastikan PostgreSQL berjalan dan database `ews_db` telah dibuat.
-2. Atur kredensial pada `.env` (default: host localhost, user `postgres`, password `root`, database `ews_db`).
-3. Jalankan migrasi basis data (mempertahankan tabel yang ada dan menerapkan penyesuaian skema):
-   ```bash
-   npm run migrate
-   ```
-4. Jalankan seeder basis data:
-   ```bash
-   npm run seed
-   ```
-   Seeder menambahkan akun dan profil demo yang belum ada sesuai daftar akun di bawah. Profil mahasiswa yang sudah ada tidak ditimpa. Akun mahasiswa baru memakai kata sandi `password123`; seeder tetap memerlukan akun `mahasiswa` yang terhubung ke mahasiswa aktif.
-5. Jalankan server pengembangan:
-   ```bash
-   npm run dev
-   ```
-   Atau build dan jalankan versi produksi:
+2. Atur kredensial pada `.env` (salin dari `.env.example`).
+3. Build backend, lalu jalankan migrasi & seeder basis data (idempoten):
    ```bash
    npm run build
+   node dist/database/migrate.js
+   node dist/database/seed.js
+   ```
+   *(Atau menggunakan `npm run migrate` dan `npm run seed` pada lingkungan yang mendukung `ts-node`.)*
+4. Jalankan backend:
+   ```bash
+   npm run dev
+   # atau versi hasil build:
    npm start
    ```
-6. Jalankan pengujian integrasi otomatis (33 skenario test):
+5. Jalankan frontend (di terminal terpisah):
    ```bash
-   npm run test:api
+   cd frontend
+   npm install
+   npm run dev
    ```
 
 ### Menjalankan dengan Docker Compose
 
-Stack Docker terdiri dari PostgreSQL, backend API, dan frontend Nginx. Untuk demo baru, database berjalan terpisah di volume Docker dan tidak menyentuh database Laragon.
+Stack Docker terdiri dari PostgreSQL, migrator otomatis, backend API, dan frontend Nginx. Database Docker berjalan terpisah di named volume `ews_postgres_data` tanpa menyentuh database Laragon.
 
-1. Salin template konfigurasi dan ganti seluruh secret placeholder dengan nilai acak lokal:
+1. Salin template konfigurasi dan ganti seluruh secret placeholder:
    ```powershell
    Copy-Item .env.docker.example .env.docker
    ```
-   Untuk notifikasi nyata, isi `WHATSAPP_API_TOKEN` dengan token Fonnte dan lengkapi kredensial `SMTP_*`. Penerima adalah mahasiswa terkait; kirim hanya saat status berubah ke KUNING atau MERAH, bukan pada scan pertama atau scan berulang dengan status sama. Isi `no_wa` dan `email` mahasiswa dengan kontak yang kamu kontrol sebelum mengaktifkan scan risiko.
-   Setelah mengubah `.env.docker`, muat ulang konfigurasi backend:
+   Untuk notifikasi nyata, isi `WHATSAPP_API_TOKEN` (Fonnte) dan kredensial `SMTP_*`. Setelah mengubah `.env.docker`, muat ulang container backend:
    ```powershell
    docker compose --env-file .env.docker up -d --force-recreate backend
    ```
-2. Build dan jalankan seluruh layanan. Migrasi skema berjalan otomatis:
+2. Build dan jalankan seluruh layanan (migrasi skema berjalan otomatis):
    ```powershell
    docker compose --env-file .env.docker up -d --build
    ```
-3. Isi database dengan data demo:
+3. Isi database dengan data demo 1 tahun:
    ```powershell
    docker compose --env-file .env.docker exec backend node dist/database/seed.js
    ```
-4. Buka frontend di `http://localhost:8080` dan masuk dengan akun `mahasiswa` / `password123`. API tersedia di `http://localhost:5001`; PostgreSQL Docker untuk DBeaver di `localhost:5433`.
-5. Untuk menghentikan layanan tanpa menghapus data:
+4. Buka frontend di `http://localhost:8080` (API di `http://localhost:5001`, PostgreSQL Docker di `localhost:5433`).
+5. Hentikan layanan tanpa menghapus data:
    ```powershell
    docker compose --env-file .env.docker down
    ```
 
-Volume `ews_postgres_data` dipertahankan saat container dihentikan. Jangan gunakan `docker compose down -v` kecuali memang ingin menghapus database Docker.
-
-Untuk memakai database lokal yang sudah ada, siapkan `.env` beserta kredensial PostgreSQL lokal dan `pg_dump.exe`, lalu jalankan `docker compose --env-file .env.docker up -d db` diikuti `.\scripts\restore-current-db-to-docker.ps1`. Setelah itu, jalankan build dan start pada langkah 2, lalu buka frontend pada langkah 4. Lewati seeding demo pada langkah 3 kecuali memang ingin menambahkan data demo ke salinan database. Restore hanya menyalin data ke volume Docker.
+Untuk menyalin database lokal ke volume Docker, jalankan `docker compose --env-file .env.docker up -d db`, lalu `.\scripts\restore-current-db-to-docker.ps1`, kemudian jalankan langkah 2.
 
 ---
 
@@ -191,28 +203,33 @@ Base URL: `http://localhost:5000/api/v1`
 | `POST` | `/api/v1/auth/login` | Publik | Autentikasi JWT & refresh token (lockout 15m jika 5x gagal) |
 | `POST` | `/api/v1/auth/refresh` | Publik | Perpanjangan access token |
 | `GET` | `/api/v1/auth/me` | Semua Peran | Profil akun pengguna yang sedang login |
-| `GET` | `/api/v1/students/me/risk` | `MAHASISWA` | Skor total, gauge status, dan 4 pilar pribadi |
+| `GET` | `/api/v1/students/me/risk` | `MAHASISWA` | Skor total, gauge status, 4 pilar, milestone, yudisium, & action plan pribadi |
+| `GET` | `/api/v1/students/me/report/pdf` | `MAHASISWA` | Unduh PDF Laporan Status Kelulusan EWS pribadi + lampiran Kartu Bimbingan TA |
+| `GET` | `/api/v1/students/me/kartu-bimbingan/pdf` | `MAHASISWA` | Unduh PDF Kartu Bimbingan Tugas Akhir (standalone) |
 | `GET` | `/api/v1/advisees` | `DOSEN_WALI` | Matriks mahasiswa perwalian aktif (cakupan `DOSEN_WALI`) |
-| `GET` | `/api/v1/doswal/laporan-konseling?tahun=2025&triwulan=1` | `DOSEN_WALI` | Ringkasan dan riwayat konseling triwulanan |
-| `GET` | `/api/v1/doswal/laporan-konseling/pdf?tahun=2025&triwulan=1` | `DOSEN_WALI` | Unduh PDF laporan konseling triwulanan |
-| `GET` | `/api/v1/dosbing/mahasiswa` | `DOSBING_TA` | Mahasiswa bimbingan TA, milestone, progres, dan risiko |
-| `GET` | `/api/v1/dosbing/bimbingan` | `DOSBING_TA` | Riwayat sesi bimbingan TA mahasiswa bimbingan aktif, termasuk status update milestone |
-| `POST` | `/api/v1/dosbing/bimbingan` | `DOSBING_TA` | Catat sesi bimbingan, update progres/milestone, dan audit |
-| `GET` | `/api/v1/dosbing/bimbingan/:nim` | `DOSBING_TA` | Riwayat bimbingan mahasiswa yang ditugaskan |
-| `POST` | `/api/v1/dosbing/counseling` | `DOSBING_TA` | Catat konseling tindak lanjut TA |
-| `GET` | `/api/v1/students/:id/risk` | Sesuai Scoping RBAC | Detail pemicu, riwayat tren, presensi, UKT |
+| `GET` | `/api/v1/doswal/laporan-konseling?tahun=2026&triwulan=4` | `DOSEN_WALI` | Ringkasan, prioritas mahasiswa berisiko, & riwayat konseling triwulanan |
+| `GET` | `/api/v1/doswal/laporan-konseling/pdf?tahun=2026&triwulan=4` | `DOSEN_WALI` | Unduh PDF Laporan Perwalian & Konseling Triwulanan |
+| `GET` | `/api/v1/dosbing/mahasiswa` | `DOSBING_TA` | Mahasiswa bimbingan TA aktif, milestone, progres bimbingan, dan risiko |
+| `GET` | `/api/v1/dosbing/bimbingan` | `DOSBING_TA` | Riwayat sesi bimbingan TA (termasuk `jam_mulai`, `jam_selesai`, & status milestone) |
+| `POST` | `/api/v1/dosbing/bimbingan` | `DOSBING_TA` | Catat sesi bimbingan TA (wajib `jam_mulai` & `jam_selesai`), update progres/milestone, recalculate risiko, & audit |
+| `GET` | `/api/v1/dosbing/bimbingan/:nim` | `DOSBING_TA` | Riwayat bimbingan per mahasiswa bimbingan aktif |
+| `GET` | `/api/v1/dosbing/bimbingan/:nim/kartu-bimbingan/pdf` | `DOSBING_TA` | Unduh PDF Kartu Bimbingan Tugas Akhir untuk 1 mahasiswa |
+| `GET` | `/api/v1/dosbing/report/pdf` | `DOSBING_TA` | Unduh PDF Laporan Bimbingan TA Terintegrasi (rekap + konseling TA + Kartu Bimbingan tiap mahasiswa) |
+| `POST` | `/api/v1/dosbing/counseling` | `DOSBING_TA` | Catat konseling tindak lanjut TA (`jenis_konseling = 'TA'`) |
+| `GET` | `/api/v1/students/:id/risk` | Sesuai Scoping RBAC | Detail pemicu, presensi, UKT (BRL-14), & skor risiko |
 | `GET` | `/api/v1/students/:id/milestones` | Sesuai Scoping RBAC | Milestone TA, status macet $> 30$ hari, validasi $\ge 8$ bimbingan |
-| `POST` | `/api/v1/students/:id/counseling` | Dosen Terkait | Mencatat hasil konseling (append-only) |
+| `POST` | `/api/v1/students/:id/counseling` | `DOSEN_WALI` | Mencatat hasil konseling akademik (append-only) |
 | `PATCH` | `/api/v1/action-plans/:id` | Mhs / Dosen / Sekretaris Pimpinan | Memperbarui status pelaksanaan action plan |
 | `GET` | `/api/v1/escalations` | Dosen / Kaprodi / Sekretaris Pimpinan | Antrean kasus aktif (`MERAH`/`KUNING`) & riwayat eskalasi |
 | `PATCH` | `/api/v1/escalations/:id` | Kaprodi / Dosen Wali / Sekretaris Pimpinan | Mencatat tindak lanjut kasus eskalasi (catatan wajib diisi) |
-| `GET` | `/api/v1/analytics/ktw` | `KAPRODI`, `SEKRETARIS_PIMPINAN` | Kesehatan KTW prodi & bottleneck analytics |
-| `GET` | `/api/v1/reports/export` | `KAPRODI`, `SEKRETARIS_PIMPINAN` | Ekspor laporan eksekutif PDF (`?format=pdf`) |
+| `GET` | `/api/v1/analytics/ktw` | `KAPRODI`, `SEKRETARIS_PIMPINAN` | Kesehatan KTW prodi, tren semester, & bottleneck analytics |
+| `GET` | `/api/v1/reports/export?format=pdf` | `KAPRODI`, `SEKRETARIS_PIMPINAN` | Ekspor PDF Laporan Eksekutif Kesehatan KTW, grafik vektor, sebaran angkatan, pemicu utama, eskalasi, & Red Alert |
 | `GET` | `/api/v1/config` | `SEKRETARIS_PIMPINAN`, `KAPRODI` | Membaca konfigurasi bobot, ambang batas, jadwal scan, N, M |
-| `PUT` | `/api/v1/config` | `SEKRETARIS_PIMPINAN` | Mengubah bobot, ambang batas (`BATAS_KUNING`, `BATAS_MERAH`), `JADWAL_SCAN`, dan parameter eskalasi tanpa re-deploy |
+| `PUT` | `/api/v1/config` | `SEKRETARIS_PIMPINAN` | Mengubah bobot, ambang batas (`BATAS_KUNING`, `BATAS_MERAH`), `JADWAL_SCAN`, dan parameter eskalasi |
 | `POST` | `/api/v1/scans` | `SEKRETARIS_PIMPINAN` | Menjalankan pemindaian manual (202 Accepted) |
 | `GET` | `/api/v1/audit-logs` | `SEKRETARIS_PIMPINAN` | Jejak audit aktivitas pengguna (append-only) |
 | `GET` | `/api/v1/audit-logs/health` | `SEKRETARIS_PIMPINAN` | Status kesehatan dinamis layanan (Scanner, WhatsApp API, Email SMTP) |
+| `GET` | `/api/v1/audit-logs/report/pdf` | `SEKRETARIS_PIMPINAN` | Unduh PDF Laporan Tata Kelola, Kesehatan Sistem & Audit Log EWS |
 | `GET` | `/api/v1/integration/analytics/aggregate` | API Key | Data agregat untuk University Dashboard |
 | `GET` | `/api/v1/integration/students/at-risk-courses` | API Key | Daftar mahasiswa berisiko untuk Smart Scheduling |
 | `POST` | `/api/v1/integration/webhooks/ai-advisor` | HMAC Signature | Menerima rekomendasi action plan dari AI Advisor |
