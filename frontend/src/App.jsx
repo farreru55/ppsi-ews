@@ -961,6 +961,7 @@ export default function App() {
               selectedMilestoneObj={selectedMilestoneObj}
               completedPlansCount={completedPlansCount}
               toggleActionPlan={toggleActionPlan}
+              showToastMessage={showToastMessage}
             />
           )}
 
@@ -1018,6 +1019,7 @@ export default function App() {
               isScanning={isScanning}
               auditLogs={auditLogs}
               systemHealth={systemHealth}
+              showToastMessage={showToastMessage}
             />
           )}
         </main>

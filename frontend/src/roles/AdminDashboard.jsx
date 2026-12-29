@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ShieldCheck, TrendingUp, BookOpen, CheckCircle2, LogOut, Search, Bell,
   Eye, EyeOff, ArrowRight, Clock, AlertTriangle, Users, FileText, Sliders,
@@ -9,6 +9,7 @@ import {
   ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area, XAxis, YAxis,
   Tooltip, CartesianGrid, RadialBarChart, RadialBar, PolarAngleAxis
 } from 'recharts';
+import { api } from '../api';
 import TablePagination from '../components/TablePagination';
 import useTablePagination from '../hooks/useTablePagination';
 
@@ -25,7 +26,52 @@ export default function AdminDashboard({
   isScanning,
   auditLogs,
   systemHealth,
+  showToastMessage,
 }) {
+  const [isExportingAudit, setIsExportingAudit] = useState(false);
+  const [isExportingKtw, setIsExportingKtw] = useState(false);
+
+  const getLocalDateSlug = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  };
+
+  const triggerBlobDownload = (blob, filename) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleDownloadAuditReport = async () => {
+    setIsExportingAudit(true);
+    try {
+      const file = await api.downloadAdminAuditReport();
+      triggerBlobDownload(file, `laporan-sistem-audit-ews-${getLocalDateSlug()}.pdf`);
+      showToastMessage?.('Laporan tata kelola, kesehatan sistem & audit berhasil diunduh.');
+    } catch (error) {
+      showToastMessage?.(error.message || 'Gagal mengunduh laporan sistem & audit.', 'error');
+    } finally {
+      setIsExportingAudit(false);
+    }
+  };
+
+  const handleDownloadKtwReport = async () => {
+    setIsExportingKtw(true);
+    try {
+      const file = await api.downloadKtwReport();
+      triggerBlobDownload(file, `laporan-ktw-institusi-${getLocalDateSlug()}.pdf`);
+      showToastMessage?.('Laporan eksekutif KTW institusi berhasil diunduh.');
+    } catch (error) {
+      showToastMessage?.(error.message || 'Gagal mengunduh laporan KTW.', 'error');
+    } finally {
+      setIsExportingKtw(false);
+    }
+  };
   const auditPagination = useTablePagination(
     auditLogs,
     `${auditLogs.length}:${auditLogs[0]?.id || ''}`
@@ -300,7 +346,7 @@ export default function AdminDashboard({
 
               {/* Rekam Jejak Append-Only Audit Log (BRL-16) */}
               <section className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-7 shadow-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
                   <div>
                     <p className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
                       SYSTEM HEALTH & AUDIT LOG
@@ -308,10 +354,30 @@ export default function AdminDashboard({
                     <h3 className="text-lg font-bold text-slate-900">Rekam jejak append-only</h3>
                   </div>
 
-                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400">
-                    <Lock className="w-3.5 h-3.5" />
-                    Tidak dapat dihapus
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 mr-1">
+                      <Lock className="w-3.5 h-3.5" />
+                      Tidak dapat dihapus
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleDownloadKtwReport}
+                      disabled={isExportingKtw}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl shadow-2xs transition cursor-pointer disabled:opacity-50"
+                    >
+                      <FileText className={`w-3.5 h-3.5 text-[#C8102E] ${isExportingKtw ? 'animate-pulse' : ''}`} />
+                      {isExportingKtw ? 'Membuat...' : 'Laporan KTW (PDF)'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadAuditReport}
+                      disabled={isExportingAudit}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#C8102E] hover:bg-[#A50D26] rounded-xl shadow-2xs transition cursor-pointer disabled:opacity-50"
+                    >
+                      <Download className={`w-3.5 h-3.5 ${isExportingAudit ? 'animate-pulse' : ''}`} />
+                      {isExportingAudit ? 'Membuat laporan...' : 'Unduh Laporan Sistem & Audit (PDF)'}
+                    </button>
+                  </div>
                 </div>
 
                 <div className="overflow-x-auto">

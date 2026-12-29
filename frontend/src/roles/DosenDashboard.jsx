@@ -63,8 +63,11 @@ export default function DosenDashboard({
       const link = document.createElement('a');
       link.href = url;
       link.download = `laporan-konseling-${year}-TW${quarter}.pdf`;
+      document.body.appendChild(link);
       link.click();
+      link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToastMessage(`Laporan perwalian & konseling TW${quarter}/${year} berhasil diunduh.`);
     } catch (error) {
       showToastMessage(error.message || 'Gagal mengunduh laporan PDF.', 'error');
     }

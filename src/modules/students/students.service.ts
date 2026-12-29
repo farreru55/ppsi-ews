@@ -1,5 +1,6 @@
 import { query } from '../../config/database';
 import { ActionPlanService } from '../action-plans/action-plan.service';
+import { DosbingService } from '../dosbing/dosbing.service';
 
 export class StudentsService {
   /**
@@ -174,6 +175,46 @@ export class StudentsService {
       bimbinganMinimal: bimbinganMin,
       yudisiumChecklist,
       actionPlans,
+    };
+  }
+
+  /**
+   * Mengumpulkan data lengkap untuk Laporan Status Kelulusan & Kartu Bimbingan Mahasiswa (PDF).
+   */
+  static async getStudentReportData(nim: string) {
+    const [riskDetails, kartuBimbingan, advisorsRes, counselingRes] = await Promise.all([
+      this.getStudentRiskDetails(nim),
+      DosbingService.getKartuBimbinganData(nim),
+      query(
+        `SELECT rb.jenis, d.nama, d.nidn
+         FROM relasi_bimbingan rb
+         JOIN dosen d ON d.nidn = rb.nidn
+         WHERE rb.nim = $1 AND rb.is_aktif = TRUE`,
+        [nim]
+      ),
+      query(
+        `SELECT TO_CHAR(c.tanggal, 'YYYY-MM-DD') AS tanggal,
+                TO_CHAR(c.target, 'YYYY-MM-DD') AS target,
+                c.jenis_konseling, c.kendala, c.rekomendasi,
+                d.nama AS nama_dosen
+         FROM counseling_log c
+         LEFT JOIN dosen d ON d.nidn = c.nidn
+         WHERE c.nim = $1
+         ORDER BY c.tanggal DESC, c.konseling_id DESC
+         LIMIT 20`,
+        [nim]
+      ),
+    ]);
+
+    const doswal = advisorsRes.rows.find((a: any) => a.jenis === 'DOSEN_WALI');
+    const dosbing = advisorsRes.rows.find((a: any) => a.jenis === 'DOSBING_TA');
+
+    return {
+      riskDetails,
+      kartuBimbingan,
+      dosenWali: doswal ? `${doswal.nama} (${doswal.nidn})` : 'Belum ditetapkan',
+      dosbingTa: dosbing ? `${dosbing.nama} (${dosbing.nidn})` : 'Belum ditetapkan',
+      counselingLogs: counselingRes.rows,
     };
   }
 

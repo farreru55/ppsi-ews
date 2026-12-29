@@ -6,4 +6,6 @@ const auth_middleware_1 = require("../../middlewares/auth.middleware");
 const role_middleware_1 = require("../../middlewares/role.middleware");
 const router = (0, express_1.Router)();
 router.get('/', auth_middleware_1.authenticate, (0, role_middleware_1.requireRoles)('SEKRETARIS_PIMPINAN'), audit_controller_1.AuditController.getAuditLogs);
+router.get('/health', auth_middleware_1.authenticate, (0, role_middleware_1.requireRoles)('SEKRETARIS_PIMPINAN'), audit_controller_1.AuditController.getSystemHealth);
+router.get('/report/pdf', auth_middleware_1.authenticate, (0, role_middleware_1.requireRoles)('SEKRETARIS_PIMPINAN'), audit_controller_1.AuditController.downloadGovernanceReport);
 exports.default = router;

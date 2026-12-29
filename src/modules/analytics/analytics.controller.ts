@@ -1,7 +1,19 @@
 import { Request, Response, NextFunction } from 'express';
-import PDFDocument from 'pdfkit';
 import { AnalyticsService } from './analytics.service';
 import { sendError, sendSuccess } from '../../utils/response.util';
+import {
+  UNDIKA_RED,
+  addPageFooters,
+  createPdfDocument,
+  drawKpiRow,
+  drawReportHeader,
+  drawSectionHeading,
+  drawSignatureBlock,
+  drawTable,
+  ensureSpace,
+  formatTanggalIndonesia,
+  getWibDateSlug,
+} from '../../utils/pdf-report.util';
 
 export class AnalyticsController {
   static async getKtwAnalytics(req: Request, res: Response, next: NextFunction) {
@@ -30,13 +42,13 @@ export class AnalyticsController {
 
       const user = req.user!;
       let prodiId = user.prodiId;
-      if (user.roles.includes('SEKRETARIS_PIMPINAN') && req.query.prodi_id) {
-        prodiId = parseInt(req.query.prodi_id as string, 10);
+      if (user.roles.includes('SEKRETARIS_PIMPINAN')) {
+        prodiId = req.query.prodi_id ? parseInt(req.query.prodi_id as string, 10) : null;
       }
 
       const report = await AnalyticsService.exportReport(prodiId);
-      const filename = `laporan-ktw-${report.generatedAt.slice(0, 10)}.pdf`;
-      const doc = new PDFDocument({ size: 'A4', margin: 48 });
+      const filename = `laporan-ktw-${getWibDateSlug()}.pdf`;
+      const doc = createPdfDocument(42);
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       doc.on('error', (error) => {
@@ -48,128 +60,255 @@ export class AnalyticsController {
       });
       doc.pipe(res);
 
-      const { summary } = report;
-      const ensureSpace = (height = 42) => {
-        if (doc.y + height > doc.page.height - 48) doc.addPage();
-      };
-      const drawSectionHeading = (title: string) => {
-        doc.moveDown(0.8).fillColor('#222').font('Helvetica-Bold').fontSize(12)
-          .text(title, 48, doc.y, { width: 499 });
-        doc.x = 48;
-      };
+      const { summary, prodiInfo, cohortBreakdown, triggerBreakdown, escalations, redAlertStudents } = report;
+      const left = doc.page.margins.left;
+      const pendingEscalations = escalations.filter((e: any) => !e.ditindaklanjuti).length;
+      const resolvedEscalations = escalations.filter((e: any) => e.ditindaklanjuti).length;
 
-      doc.fillColor('#C8102E').font('Helvetica-Bold').fontSize(18)
-        .text('UNIVERSITAS DINAMIKA', { align: 'center' });
-      doc.fillColor('#222').font('Helvetica').fontSize(11)
-        .text(report.reportTitle, { align: 'center' });
-      doc.moveDown(0.4).strokeColor('#C8102E').lineWidth(2)
-        .moveTo(48, doc.y).lineTo(547, doc.y).stroke();
-      doc.moveDown(0.8).fontSize(9).fillColor('#64748B')
-        .text(`Dibuat: ${new Date(report.generatedAt).toLocaleString('id-ID')}`);
+      drawReportHeader(doc, {
+        title: 'Laporan Eksekutif Kesehatan KTW & Bottleneck TA',
+        subtitle: `${prodiInfo.namaProdi} • ${prodiInfo.fakultas}`,
+        category: 'EXECUTIVE REPORT KAPRODI • EARLY WARNING SYSTEM',
+        printedBy: user.username,
+      });
 
-      ensureSpace();
-      drawSectionHeading('Ringkasan KTW');
-      doc.font('Helvetica').fontSize(10)
-        .text(`Mahasiswa aktif: ${summary.summary.total}`, 48)
-        .text(`Kelulusan tepat waktu: ${summary.summary.rasioKtw}%`)
-        .text(`Status risiko: Hijau ${summary.summary.hijau} | Kuning ${summary.summary.kuning} | Merah ${summary.summary.merah}`);
+      drawKpiRow(doc, [
+        {
+          label: 'Mahasiswa Aktif',
+          value: summary.summary.total,
+          subtext: `Hijau: ${summary.summary.hijau} mhs`,
+          accent: '#1E293B',
+        },
+        {
+          label: 'Rasio KTW (Hijau)',
+          value: `${summary.summary.rasioKtw}%`,
+          subtext: 'Potensi lulus tepat waktu',
+          accent: summary.summary.rasioKtw >= 75 ? '#059669' : '#D97706',
+        },
+        {
+          label: 'Waspada (Kuning)',
+          value: summary.summary.kuning,
+          subtext: 'Perlu pendampingan',
+          accent: '#D97706',
+        },
+        {
+          label: 'Red Alert (Merah)',
+          value: summary.summary.merah,
+          subtext: 'Prioritas intervensi',
+          accent: UNDIKA_RED,
+        },
+        {
+          label: 'Eskalasi Aktif',
+          value: pendingEscalations,
+          subtext: `Selesai: ${resolvedEscalations} kasus`,
+          accent: pendingEscalations > 0 ? UNDIKA_RED : '#059669',
+        },
+      ]);
 
-      ensureSpace(105);
-      drawSectionHeading('Grafik Distribusi Status Risiko');
-      const riskChartY = doc.y + 8;
-      const riskBarX = 190;
-      const riskBarWidth = 285;
+      // Grafik 1: Distribusi Status Risiko
+      ensureSpace(doc, 105);
+      drawSectionHeading(doc, 'Grafik Distribusi Status Risiko');
+      const riskChartY = doc.y + 4;
+      const riskBarX = 185;
+      const riskBarWidth = 295;
       summary.statusDistribution.forEach((item, index) => {
-        const rowY = riskChartY + index * 24;
+        const rowY = riskChartY + index * 22;
         const percentage = Math.max(0, Math.min(100, Number(item.value) || 0));
-        doc.font('Helvetica').fontSize(9).fillColor('#334155')
-          .text(item.name, 48, rowY, { width: 136 });
-        doc.rect(riskBarX, rowY + 2, riskBarWidth, 12).fill('#E2E8F0');
+        doc.font('Helvetica').fontSize(8.5).fillColor('#334155')
+          .text(item.name, left, rowY, { width: 135 });
+        doc.rect(riskBarX, rowY + 1, riskBarWidth, 11).fill('#E2E8F0');
         if (percentage > 0) {
-          doc.rect(riskBarX, rowY + 2, riskBarWidth * percentage / 100, 12).fill(item.color);
+          doc.rect(riskBarX, rowY + 1, (riskBarWidth * percentage) / 100, 11).fill(item.color);
         }
         doc.fillColor('#334155').font('Helvetica-Bold').fontSize(8)
-          .text(`${item.count} (${percentage}%)`, 485, rowY + 1, { width: 62 });
+          .text(`${item.count} (${percentage}%)`, 488, rowY, { width: 65, align: 'right' });
       });
-      doc.y = riskChartY + summary.statusDistribution.length * 24 + 2;
+      doc.y = riskChartY + summary.statusDistribution.length * 22 + 6;
+      doc.x = left;
 
-      ensureSpace(55);
-      drawSectionHeading('Grafik Bottleneck Tugas Akhir');
-      doc.font('Helvetica').fontSize(9);
+      // Grafik 2: Bottleneck Tugas Akhir
+      ensureSpace(doc, 60);
+      drawSectionHeading(doc, 'Grafik Bottleneck Milestone Tugas Akhir');
       if (summary.taBottlenecks.length === 0) {
-        doc.text('Belum ada data milestone aktif.', 48);
+        doc.fillColor('#64748B').font('Helvetica').fontSize(8.5).text('Belum ada data milestone aktif.', left);
+        doc.moveDown(0.5);
       } else {
         const maxBottleneck = Math.max(...summary.taBottlenecks.map((item) => Number(item.jumlah) || 0), 1);
         for (const item of summary.taBottlenecks) {
-          ensureSpace(24);
+          ensureSpace(doc, 22);
           const rowY = doc.y + 2;
           const count = Math.max(0, Number(item.jumlah) || 0);
-          doc.fillColor('#334155').font('Helvetica').fontSize(9)
-            .text(item.tahap, 48, rowY, { width: 130 });
-          doc.rect(185, rowY + 2, 295, 12).fill('#F1F5F9');
+          doc.fillColor('#334155').font('Helvetica').fontSize(8.5)
+            .text(`${item.id}. ${item.tahap}`, left, rowY, { width: 135 });
+          doc.rect(185, rowY + 1, 295, 11).fill('#F1F5F9');
           if (count > 0) {
-            doc.rect(185, rowY + 2, 295 * count / maxBottleneck, 12).fill('#C8102E');
+            doc.rect(185, rowY + 1, (295 * count) / maxBottleneck, 11).fill(UNDIKA_RED);
           }
           doc.fillColor('#334155').font('Helvetica-Bold').fontSize(8)
-            .text(String(count), 490, rowY + 1, { width: 55 });
-          doc.y = rowY + 20;
+            .text(`${count} mhs`, 488, rowY, { width: 65, align: 'right' });
+          doc.y = rowY + 19;
         }
       }
+      doc.y += 4;
+      doc.x = left;
 
+      // Grafik 3: Tren KTW per Semester
       const trend = summary.ktwTrend.slice(-8);
-      ensureSpace(165);
-      drawSectionHeading('Grafik Tren KTW per Semester (8 semester terakhir)');
+      ensureSpace(doc, 155);
+      drawSectionHeading(
+        doc,
+        'Grafik Tren KTW per Semester',
+        summary.escalationMThreshold != null ? `Ambang Eskalasi M = ${summary.escalationMThreshold} hari` : undefined
+      );
       if (trend.length === 0) {
-        doc.font('Helvetica').fontSize(9).text('Belum ada data tren.', 48);
+        doc.fillColor('#64748B').font('Helvetica').fontSize(8.5).text('Belum ada data tren semester.', left);
       } else {
-        const plotX = 82;
-        const plotY = doc.y + 10;
-        const plotWidth = 430;
-        const plotHeight = 100;
+        const plotX = 76;
+        const plotY = doc.y + 8;
+        const plotWidth = 445;
+        const plotHeight = 92;
         [0, 25, 50, 75, 100].forEach((value) => {
           const y = plotY + plotHeight - (value / 100) * plotHeight;
           doc.strokeColor('#E2E8F0').lineWidth(0.5)
             .moveTo(plotX, y).lineTo(plotX + plotWidth, y).stroke();
           doc.fillColor('#64748B').font('Helvetica').fontSize(7)
-            .text(`${value}%`, 48, y - 3, { width: 28, align: 'right' });
+            .text(`${value}%`, left, y - 3, { width: 28, align: 'right' });
         });
 
         const points = trend.map((item, index) => ({
-          x: trend.length === 1 ? plotX + plotWidth / 2 : plotX + index * plotWidth / (trend.length - 1),
+          x:
+            trend.length === 1
+              ? plotX + plotWidth / 2
+              : plotX + 18 + (index * (plotWidth - 36)) / (trend.length - 1),
           y: plotY + plotHeight - (Math.max(0, Math.min(100, Number(item.ktw) || 0)) / 100) * plotHeight,
           item,
         }));
+
         points.forEach((point, index) => {
           if (index > 0) {
-            doc.strokeColor('#C8102E').lineWidth(2)
+            doc.strokeColor(UNDIKA_RED).lineWidth(2)
               .moveTo(points[index - 1].x, points[index - 1].y)
               .lineTo(point.x, point.y).stroke();
           }
-          doc.circle(point.x, point.y, 3.5).fill('#C8102E');
-          if (trend.length === 1) {
-            const value = Number(point.item.ktw) || 0;
-            doc.fillColor('#334155').font('Helvetica-Bold').fontSize(8)
-              .text(`${value.toFixed(1)}%`, point.x - 24, Math.max(plotY + 2, point.y - 17), {
-                width: 48,
-                align: 'center',
-              });
-          }
-          const labelWidth = trend.length === 1 ? plotWidth : plotWidth / (trend.length - 1);
+          doc.circle(point.x, point.y, 3.5).fill(UNDIKA_RED);
+          const value = Number(point.item.ktw) || 0;
+          const valX = Math.max(plotX + 2, Math.min(plotX + plotWidth - 46, point.x - 22));
+          doc.fillColor('#334155').font('Helvetica-Bold').fontSize(7.5)
+            .text(`${value.toFixed(1)}%`, valX, Math.max(plotY + 2, point.y - 14), {
+              width: 44,
+              align: 'center',
+            });
+          const labelWidth = trend.length === 1 ? plotWidth : (plotWidth - 20) / trend.length;
           const labelX = Math.max(plotX, Math.min(plotX + plotWidth - labelWidth, point.x - labelWidth / 2));
           doc.fillColor('#334155').font('Helvetica').fontSize(7)
-            .text(String(point.item.semester).replace(' (Saat Ini)', ''), labelX, plotY + plotHeight + 8, {
+            .text(String(point.item.semester).replace(' (Saat Ini)', ''), labelX, plotY + plotHeight + 6, {
               width: labelWidth,
               align: 'center',
             });
         });
-        doc.y = plotY + plotHeight + 22;
+        doc.y = plotY + plotHeight + 24;
       }
+      doc.x = left;
 
-      if (summary.escalationMThreshold != null) {
-        ensureSpace(32);
-        doc.moveDown(0.8).fillColor('#64748B').fontSize(9)
-          .text(`Ambang eskalasi M: ${summary.escalationMThreshold} hari`, 48);
-      }
+      // Tabel 1: Sebaran Risiko per Angkatan
+      drawSectionHeading(doc, 'Sebaran Risiko & Rasio KTW per Angkatan');
+      drawTable(
+        doc,
+        [
+          { title: 'Angkatan', width: 85, align: 'center' },
+          { title: 'Total Aktif', width: 85, align: 'center' },
+          { title: 'Hijau (Aman)', width: 85, align: 'center' },
+          { title: 'Kuning (Waspada)', width: 90, align: 'center' },
+          { title: 'Merah (Red Alert)', width: 90, align: 'center' },
+          { title: 'Rasio KTW', width: 76, align: 'center' },
+        ],
+        cohortBreakdown.map((c: any) => [
+          String(c.angkatan),
+          String(c.total),
+          String(c.hijau),
+          String(c.kuning),
+          String(c.merah),
+          `${c.rasioKtw}%`,
+        ]),
+        { emptyMessage: 'Belum ada data mahasiswa aktif.' }
+      );
+
+      // Tabel 2: Analisis Faktor Pemicu Risiko Utama
+      drawSectionHeading(doc, 'Analisis Faktor Pemicu Risiko Utama');
+      drawTable(
+        doc,
+        [
+          { title: 'Faktor Pemicu Risiko', width: 255 },
+          { title: 'Pilar / Aturan EWS', width: 156 },
+          { title: 'Mahasiswa Terdampak', width: 100, align: 'center' },
+        ],
+        triggerBreakdown.map((item: any) => [
+          item.faktor,
+          item.kategori,
+          `${item.jumlah} mhs`,
+        ])
+      );
+
+      // Tabel 3: Antrean Eskalasi & Status Keputusan Prodi
+      drawSectionHeading(
+        doc,
+        'Daftar Kasus Eskalasi & Keputusan Tindak Lanjut Prodi',
+        `${pendingEscalations} aktif • ${resolvedEscalations} selesai`
+      );
+      drawTable(
+        doc,
+        [
+          { title: 'Mahasiswa', width: 114 },
+          { title: 'Durasi', width: 48, align: 'center' },
+          { title: 'Pemicu Eskalasi', width: 124 },
+          { title: 'Status', width: 65, align: 'center' },
+          { title: 'Catatan / Keputusan Prodi', width: 160 },
+        ],
+        escalations.map((e: any) => [
+          `${e.nama}\n${e.nim} (${e.statusRisiko})`,
+          `${e.hari} hari`,
+          e.pemicu || '-',
+          e.ditindaklanjuti ? 'SELESAI' : 'MENUNGGU',
+          e.ditindaklanjuti ? (e.catatanKaprodi || '-') : (e.keterangan || '-'),
+        ]),
+        { emptyMessage: 'Tidak ada kasus eskalasi kritis pada prodi ini.', boldFirstLineColumns: [0] }
+      );
+
+      // Tabel 4: Daftar Mahasiswa Red Alert (MERAH)
+      drawSectionHeading(
+        doc,
+        'Daftar Mahasiswa Red Alert (Status MERAH)',
+        `${redAlertStudents.length} mahasiswa`
+      );
+      drawTable(
+        doc,
+        [
+          { title: 'Mahasiswa', width: 114 },
+          { title: 'Skor', width: 42, align: 'center' },
+          { title: 'Pemicu Utama', width: 155 },
+          { title: 'Dosen Wali', width: 100 },
+          { title: 'Dosen Pembimbing TA', width: 100 },
+        ],
+        redAlertStudents.map((s: any) => [
+          `${s.nama}\n${s.nim} (Angk. ${s.angkatan})`,
+          String(s.skor),
+          s.pemicuUtama || '-',
+          s.dosenWali || '-',
+          s.dosbingTa || '-',
+        ]),
+        { emptyMessage: 'Tidak ada mahasiswa berstatus Red Alert (MERAH) saat ini.', boldFirstLineColumns: [0] }
+      );
+
+      drawSignatureBlock(doc, [
+        {
+          topText: `Surabaya, ${formatTanggalIndonesia()}`,
+          roleLabel: `Ketua Program Studi ${prodiInfo.namaProdi}`,
+          name: prodiInfo.namaKaprodi,
+          idLabel: prodiInfo.nidnKaprodi ? `NIDN. ${prodiInfo.nidnKaprodi}` : prodiInfo.fakultas,
+        },
+      ]);
+
+      addPageFooters(doc, `Laporan Eksekutif KTW • ${prodiInfo.namaProdi}`);
       doc.end();
     } catch (error) {
       if (res.headersSent) {

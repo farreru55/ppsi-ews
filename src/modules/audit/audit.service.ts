@@ -1,6 +1,24 @@
 import { query } from '../../config/database';
 import { env } from '../../config/environment';
 
+const CONFIG_LABELS: Record<string, { nama: string; satuan: string }> = {
+  BOBOT_TA: { nama: 'Bobot Pilar Progres Tugas Akhir', satuan: '%' },
+  BOBOT_AKADEMIK: { nama: 'Bobot Pilar Akademik', satuan: '%' },
+  BOBOT_SSKM: { nama: 'Bobot Pilar SSKM', satuan: '%' },
+  BOBOT_KEUANGAN: { nama: 'Bobot Pilar Keuangan', satuan: '%' },
+  BATAS_KUNING: { nama: 'Ambang Batas Status Kuning (Waspada)', satuan: 'poin' },
+  BATAS_MERAH: { nama: 'Ambang Batas Status Merah (Red Alert)', satuan: 'poin' },
+  JADWAL_SCAN: { nama: 'Jadwal Pemindaian Otomatis', satuan: '' },
+  N_HARI: { nama: 'Batas Respons Awal Dosen Wali (N)', satuan: 'hari' },
+  M_HARI: { nama: 'Batas Eskalasi Lanjutan Kaprodi (M)', satuan: 'hari' },
+};
+
+const JADWAL_SCAN_LABELS: Record<number, string> = {
+  1: 'Tengah & akhir semester',
+  2: 'Setiap bulan (tanggal 1)',
+  3: 'Mingguan (Senin 02.00 WIB)',
+};
+
 export class AuditService {
   static async getAuditLogs(limit = 50, offset = 0) {
     const res = await query(
@@ -140,5 +158,102 @@ export class AuditService {
     }
 
     return { scanner, whatsapp, email };
+  }
+
+  static async getGovernanceReportData() {
+    const [
+      health,
+      configRes,
+      scansRes,
+      prodiSummaryRes,
+      auditCatRes,
+      auditTotalRes,
+      recentAudit,
+    ] = await Promise.all([
+      this.getSystemHealth(),
+      query(`SELECT parameter, nilai, updated_at FROM config_rule ORDER BY config_id ASC`),
+      query(
+        `SELECT scan_id, jenis, waktu_mulai, waktu_selesai, status, jml_mahasiswa
+         FROM scan_run
+         ORDER BY scan_id DESC
+         LIMIT 10`
+      ),
+      query(
+        `SELECT p.kode_prodi, p.nama_prodi,
+                COUNT(m.nim)::int AS total,
+                COUNT(m.nim) FILTER (WHERE COALESCE(r.status, 'HIJAU') = 'HIJAU')::int AS hijau,
+                COUNT(m.nim) FILTER (WHERE r.status = 'KUNING')::int AS kuning,
+                COUNT(m.nim) FILTER (WHERE r.status = 'MERAH')::int AS merah,
+                (
+                  SELECT COUNT(*)::int
+                  FROM escalations e
+                  JOIN mahasiswa em ON em.nim = e.nim
+                  LEFT JOIN LATERAL (
+                    SELECT status FROM risk_score WHERE nim = em.nim ORDER BY tgl_hitung DESC LIMIT 1
+                  ) er ON TRUE
+                  WHERE em.prodi_id = p.prodi_id
+                    AND e.ditindaklanjuti = FALSE
+                    AND COALESCE(er.status, 'HIJAU') IN ('MERAH', 'KUNING')
+                ) AS eskalasi_aktif
+         FROM program_studi p
+         LEFT JOIN mahasiswa m ON m.prodi_id = p.prodi_id AND m.status_aktif = TRUE
+         LEFT JOIN LATERAL (
+           SELECT status FROM risk_score WHERE nim = m.nim ORDER BY tgl_hitung DESC LIMIT 1
+         ) r ON TRUE
+         GROUP BY p.prodi_id, p.kode_prodi, p.nama_prodi
+         ORDER BY p.prodi_id ASC`
+      ),
+      query(
+        `SELECT kategori, COUNT(*)::int AS jumlah
+         FROM audit_log
+         GROUP BY kategori
+         ORDER BY jumlah DESC, kategori ASC`
+      ),
+      query(`SELECT COUNT(*)::int AS total FROM audit_log`),
+      this.getAuditLogs(40, 0),
+    ]);
+
+    const configRules = configRes.rows.map((r: any) => {
+      const meta = CONFIG_LABELS[r.parameter] || { nama: r.parameter, satuan: '' };
+      const numericVal = Number(r.nilai);
+      const formattedVal =
+        r.parameter === 'JADWAL_SCAN'
+          ? JADWAL_SCAN_LABELS[Math.round(numericVal)] || String(numericVal)
+          : `${numericVal}${meta.satuan ? ` ${meta.satuan}` : ''}`;
+      return {
+        parameter: r.parameter,
+        nama: meta.nama,
+        nilai: formattedVal,
+        updatedAt: r.updated_at,
+      };
+    });
+
+    const prodiSummary = prodiSummaryRes.rows.map((p: any) => {
+      const total = Number(p.total || 0);
+      const hijau = Number(p.hijau || 0);
+      return {
+        kodeProdi: p.kode_prodi,
+        namaProdi: p.nama_prodi,
+        total,
+        hijau,
+        kuning: Number(p.kuning || 0),
+        merah: Number(p.merah || 0),
+        eskalasiAktif: Number(p.eskalasi_aktif || 0),
+        rasioKtw: total > 0 ? Number(((hijau / total) * 100).toFixed(1)) : 0,
+      };
+    });
+
+    const totalMahasiswaAktif = prodiSummary.reduce((sum: number, p: any) => sum + p.total, 0);
+
+    return {
+      health,
+      totalMahasiswaAktif,
+      totalAuditEntries: Number(auditTotalRes.rows[0]?.total || 0),
+      configRules,
+      recentScans: scansRes.rows,
+      prodiSummary,
+      auditCategorySummary: auditCatRes.rows,
+      recentAuditLogs: recentAudit.data,
+    };
   }
 }

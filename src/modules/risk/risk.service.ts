@@ -123,19 +123,23 @@ export class RiskService {
       );
 
       const previousStatus = prevRes.rows[0]?.status;
-      if (
-        previousStatus &&
-        previousStatus !== status &&
-        (status === 'KUNING' || status === 'MERAH')
-      ) {
+      const shouldNotify =
+        (status === 'KUNING' || status === 'MERAH') &&
+        (jenis === 'MANUAL' || (Boolean(previousStatus) && previousStatus !== status));
+
+      if (shouldNotify) {
         if (!m.student_user_id) {
           logger.warn(`Notifikasi risiko tidak dikirim untuk NIM ${m.nim}: akun mahasiswa tidak ditemukan.`);
         } else {
           const subject = `Peringatan EWS: status risiko ${status}`;
+          const statusLine =
+            previousStatus && previousStatus !== status
+              ? `Status risiko kelulusanmu berubah dari ${previousStatus} menjadi ${status}.`
+              : `Status risiko kelulusanmu saat ini: ${status}.`;
           const message = [
             `Halo ${m.nama},`,
             '',
-            `Status risiko kelulusanmu berubah dari ${previousStatus} menjadi ${status}.`,
+            statusLine,
             `Skor risiko: ${skorTotal}/100.`,
             `Pemicu: ${pemicuUtama}.`,
             'Silakan masuk ke dashboard EWS untuk melihat detail dan tindak lanjut.',

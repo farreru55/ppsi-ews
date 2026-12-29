@@ -23,10 +23,8 @@ class EmailAdapter {
         return this.transporter;
     }
     static async sendEmail(to, subject, htmlContent) {
-        // Mode simulasi/mock bila SMTP belum diisi kredensial
-        if (!environment_1.env.SMTP_USER || environment_1.env.SMTP_USER === 'test') {
-            console.log(`[EMAIL MOCK] Sent to ${to} | Subject: ${subject}`);
-            return { success: true, messageId: `email_mock_${Date.now()}` };
+        if (!environment_1.env.SMTP_HOST || !environment_1.env.SMTP_USER || !environment_1.env.SMTP_PASS || !environment_1.env.SMTP_FROM) {
+            return { success: false, error: 'Konfigurasi SMTP belum lengkap.' };
         }
         try {
             const transporter = this.getTransporter();
@@ -38,8 +36,11 @@ class EmailAdapter {
             });
             return { success: true, messageId: info.messageId };
         }
-        catch (err) {
-            return { success: false, error: err.message || 'SMTP send failed' };
+        catch (error) {
+            return {
+                success: false,
+                error: error instanceof Error ? error.message : 'Pengiriman email via SMTP gagal.',
+            };
         }
     }
 }

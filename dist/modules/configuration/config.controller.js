@@ -15,7 +15,18 @@ class ConfigController {
     }
     static async updateConfig(req, res, next) {
         try {
-            const rules = Array.isArray(req.body) ? req.body : req.body.rules || [];
+            let rules = [];
+            if (Array.isArray(req.body)) {
+                rules = req.body;
+            }
+            else if (Array.isArray(req.body?.rules)) {
+                rules = req.body.rules;
+            }
+            else if (req.body && typeof req.body === 'object') {
+                rules = Object.entries(req.body)
+                    .filter(([, val]) => val !== undefined && val !== null && !Number.isNaN(Number(val)))
+                    .map(([parameter, val]) => ({ parameter, nilai: Number(val) }));
+            }
             const updated = await config_service_1.ConfigService.updateRules(rules, req.user.userId);
             (0, response_util_1.sendSuccess)(res, updated, 'Konfigurasi EWS berhasil disimpan');
         }

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ShieldCheck, TrendingUp, BookOpen, CheckCircle2, LogOut, Search, Bell,
   Eye, EyeOff, ArrowRight, Clock, AlertTriangle, Users, FileText, Sliders,
@@ -9,6 +9,7 @@ import {
   ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area, XAxis, YAxis,
   Tooltip, CartesianGrid, RadialBarChart, RadialBar, PolarAngleAxis
 } from 'recharts';
+import { api } from '../api';
 
 export default function MahasiswaDashboard({
   studentData,
@@ -18,7 +19,52 @@ export default function MahasiswaDashboard({
   selectedMilestoneObj,
   completedPlansCount,
   toggleActionPlan,
+  showToastMessage,
 }) {
+  const [isDownloadingReport, setIsDownloadingReport] = useState(false);
+  const [isDownloadingKartu, setIsDownloadingKartu] = useState(false);
+
+  const getLocalDateSlug = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  };
+
+  const triggerBlobDownload = (blob, filename) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleDownloadReport = async () => {
+    setIsDownloadingReport(true);
+    try {
+      const file = await api.downloadMyReport();
+      triggerBlobDownload(file, `laporan-ews-${studentData.nim || 'mahasiswa'}-${getLocalDateSlug()}.pdf`);
+      showToastMessage?.('Laporan status kelulusan & kartu bimbingan berhasil diunduh.');
+    } catch (error) {
+      showToastMessage?.(error.message || 'Gagal mengunduh laporan EWS.', 'error');
+    } finally {
+      setIsDownloadingReport(false);
+    }
+  };
+
+  const handleDownloadKartuBimbingan = async () => {
+    setIsDownloadingKartu(true);
+    try {
+      const file = await api.downloadMyKartuBimbingan();
+      triggerBlobDownload(file, `kartu-bimbingan-ta-${studentData.nim || 'mahasiswa'}-${getLocalDateSlug()}.pdf`);
+      showToastMessage?.('Kartu Bimbingan Tugas Akhir berhasil diunduh.');
+    } catch (error) {
+      showToastMessage?.(error.message || 'Gagal mengunduh Kartu Bimbingan.', 'error');
+    } finally {
+      setIsDownloadingKartu(false);
+    }
+  };
   const milestones = studentData.milestones || [];
   const activeMilestoneIndex = milestones.findIndex((milestone) => milestone.status === 'AKTIF');
   const lastCompletedMilestoneIndex = milestones.reduce(
@@ -35,16 +81,39 @@ export default function MahasiswaDashboard({
   return (
     <>
               {/* Header Judul */}
-              <div id="sec-status" className="scroll-mt-24">
-                <p className="text-[11px] font-bold tracking-[0.16em] text-[#C8102E] uppercase mb-1">
-                  DASHBOARD MAHASISWA
-                </p>
-                <h1 className="text-2xl sm:text-[28px] font-bold text-slate-900 tracking-tight">
-                  Status Kelulusan Saya
-                </h1>
-                <p className="text-sm text-slate-500 mt-0.5">
-                  Pantau risiko, progres Tugas Akhir, dan rekomendasi perbaikan dalam satu halaman.
-                </p>
+              <div id="sec-status" className="flex flex-wrap items-end justify-between gap-4 scroll-mt-24">
+                <div>
+                  <p className="text-[11px] font-bold tracking-[0.16em] text-[#C8102E] uppercase mb-1">
+                    DASHBOARD MAHASISWA
+                  </p>
+                  <h1 className="text-2xl sm:text-[28px] font-bold text-slate-900 tracking-tight">
+                    Status Kelulusan Saya
+                  </h1>
+                  <p className="text-sm text-slate-500 mt-0.5">
+                    Pantau risiko, progres Tugas Akhir, dan rekomendasi perbaikan dalam satu halaman.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleDownloadKartuBimbingan}
+                    disabled={isDownloadingKartu}
+                    className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl shadow-2xs transition cursor-pointer disabled:opacity-50"
+                  >
+                    <FileText className={`w-3.5 h-3.5 text-[#C8102E] ${isDownloadingKartu ? 'animate-pulse' : ''}`} />
+                    {isDownloadingKartu ? 'Menyiapkan...' : 'Kartu Bimbingan (PDF)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadReport}
+                    disabled={isDownloadingReport}
+                    className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#C8102E] hover:bg-[#A50D26] rounded-xl shadow-2xs transition cursor-pointer disabled:opacity-50"
+                  >
+                    <Download className={`w-3.5 h-3.5 ${isDownloadingReport ? 'animate-pulse' : ''}`} />
+                    {isDownloadingReport ? 'Membuat laporan...' : 'Unduh Laporan EWS (PDF)'}
+                  </button>
+                </div>
               </div>
 
               {/* Hero Card Status Risiko */}
@@ -211,10 +280,21 @@ export default function MahasiswaDashboard({
                     </p>
                     <h3 className="text-lg font-bold text-slate-900">Perjalanan Tugas Akhir</h3>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200/70">
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                    {studentData.bimbinganTerverifikasi} dari {studentData.bimbinganMinimal} bimbingan
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200/70">
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                      {studentData.bimbinganTerverifikasi} dari {studentData.bimbinganMinimal} bimbingan
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleDownloadKartuBimbingan}
+                      disabled={isDownloadingKartu}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold text-[#C8102E] bg-rose-50 hover:bg-rose-100 border border-rose-200/70 transition cursor-pointer disabled:opacity-50"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      {isDownloadingKartu ? 'Mengunduh...' : 'Cetak Kartu Bimbingan'}
+                    </button>
+                  </div>
                 </div>
 
                 {/* Stepper Horizontal */}

@@ -221,6 +221,8 @@ CREATE TABLE IF NOT EXISTS bimbingan_log (
   ta_id BIGINT NOT NULL REFERENCES tugas_akhir(ta_id),
   nidn VARCHAR(20) NOT NULL REFERENCES dosen(nidn),
   tgl_bimbingan DATE NOT NULL,
+  jam_mulai TIME,
+  jam_selesai TIME,
   topik VARCHAR(255) NOT NULL,
   catatan TEXT,
   milestone_diperbarui BOOLEAN,
@@ -228,6 +230,8 @@ CREATE TABLE IF NOT EXISTS bimbingan_log (
   created_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 ALTER TABLE bimbingan_log
+  ADD COLUMN IF NOT EXISTS jam_mulai TIME,
+  ADD COLUMN IF NOT EXISTS jam_selesai TIME,
   ADD COLUMN IF NOT EXISTS milestone_diperbarui BOOLEAN,
   ADD COLUMN IF NOT EXISTS tahap_milestone VARCHAR(30);
 

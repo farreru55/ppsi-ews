@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.StudentsService = void 0;
 const database_1 = require("../../config/database");
 const action_plan_service_1 = require("../action-plans/action-plan.service");
+const dosbing_service_1 = require("../dosbing/dosbing.service");
 class StudentsService {
     /**
      * Mengambil detail lengkap status risiko mahasiswa untuk Dashboard Mahasiswa.
@@ -21,6 +22,7 @@ class StudentsService {
         const m = mhsRes.rows[0];
         // Ambil skor risiko terbaru
         const riskRes = await (0, database_1.query)(`SELECT * FROM risk_score WHERE nim = $1 ORDER BY tgl_hitung DESC LIMIT 1`, [nim]);
+        const belumDipindai = riskRes.rows.length === 0;
         const r = riskRes.rows[0] || {
             skor_ta: 0,
             skor_akademik: 0,
@@ -28,11 +30,20 @@ class StudentsService {
             skor_keuangan: 0,
             skor_total: 0,
             perubahan_skor: 0,
-            status: 'HIJAU',
-            tgl_hitung: new Date(),
+            status: 'BELUM_DIPINDAI',
+            tgl_hitung: null,
         };
         // Ambil data Tugas Akhir & Milestones
-        const taRes = await (0, database_1.query)(`SELECT * FROM tugas_akhir WHERE nim = $1`, [nim]);
+        const taRes = await (0, database_1.query)(`SELECT ta.*,
+              COALESCE(
+                (SELECT GREATEST(0, (CURRENT_DATE - MAX(bl.tgl_bimbingan))::int)
+                 FROM bimbingan_log bl
+                 WHERE bl.ta_id = ta.ta_id),
+                ta.hari_tanpa_bimbingan,
+                0
+              ) AS live_hari_tanpa_bimbingan
+       FROM tugas_akhir ta
+       WHERE ta.nim = $1`, [nim]);
         const ta = taRes.rows[0];
         let milestones = [];
         if (ta) {
@@ -49,7 +60,7 @@ class StudentsService {
         const getColor = (s) => (s >= 70 ? '#DC2626' : s >= 40 ? '#F59E0B' : '#10B981');
         const bimbinganVerif = ta?.bimbingan_terverifikasi ?? 0;
         const bimbinganMin = ta?.bimbingan_minimal ?? 8;
-        const hariTanpaBimbingan = ta?.hari_tanpa_bimbingan ?? 0;
+        const hariTanpaBimbingan = ta?.live_hari_tanpa_bimbingan ?? ta?.hari_tanpa_bimbingan ?? 0;
         const pilar = [
             {
                 id: 'ta',
@@ -126,7 +137,9 @@ class StudentsService {
             sisaMasaStudi: m.sisa_masa_studi,
             skorTotal: Math.round(parseFloat(r.skor_total || 0)),
             status: r.status,
+            belumDipindai,
             perubahanSkor: Math.round(parseFloat(r.perubahan_skor || 0)),
+            pemicuUtama: r.pemicu_utama || (belumDipindai ? 'Belum pernah dipindai' : 'Terpantau aman'),
             terakhirDipindai: r.tgl_hitung
                 ? new Date(r.tgl_hitung).toLocaleString('id-ID', {
                     day: '2-digit',
@@ -134,13 +147,44 @@ class StudentsService {
                     hour: '2-digit',
                     minute: '2-digit',
                 })
-                : 'Baru saja',
+                : 'Belum pernah dipindai',
             pilar,
             milestones,
             bimbinganTerverifikasi: bimbinganVerif,
             bimbinganMinimal: bimbinganMin,
             yudisiumChecklist,
             actionPlans,
+        };
+    }
+    /**
+     * Mengumpulkan data lengkap untuk Laporan Status Kelulusan & Kartu Bimbingan Mahasiswa (PDF).
+     */
+    static async getStudentReportData(nim) {
+        const [riskDetails, kartuBimbingan, advisorsRes, counselingRes] = await Promise.all([
+            this.getStudentRiskDetails(nim),
+            dosbing_service_1.DosbingService.getKartuBimbinganData(nim),
+            (0, database_1.query)(`SELECT rb.jenis, d.nama, d.nidn
+         FROM relasi_bimbingan rb
+         JOIN dosen d ON d.nidn = rb.nidn
+         WHERE rb.nim = $1 AND rb.is_aktif = TRUE`, [nim]),
+            (0, database_1.query)(`SELECT TO_CHAR(c.tanggal, 'YYYY-MM-DD') AS tanggal,
+                TO_CHAR(c.target, 'YYYY-MM-DD') AS target,
+                c.jenis_konseling, c.kendala, c.rekomendasi,
+                d.nama AS nama_dosen
+         FROM counseling_log c
+         LEFT JOIN dosen d ON d.nidn = c.nidn
+         WHERE c.nim = $1
+         ORDER BY c.tanggal DESC, c.konseling_id DESC
+         LIMIT 20`, [nim]),
+        ]);
+        const doswal = advisorsRes.rows.find((a) => a.jenis === 'DOSEN_WALI');
+        const dosbing = advisorsRes.rows.find((a) => a.jenis === 'DOSBING_TA');
+        return {
+            riskDetails,
+            kartuBimbingan,
+            dosenWali: doswal ? `${doswal.nama} (${doswal.nidn})` : 'Belum ditetapkan',
+            dosbingTa: dosbing ? `${dosbing.nama} (${dosbing.nidn})` : 'Belum ditetapkan',
+            counselingLogs: counselingRes.rows,
         };
     }
     /**
@@ -161,31 +205,45 @@ class StudentsService {
         }
         params.push(limit, offset);
         const sql = `
-      SELECT DISTINCT ON (m.nim)
-        m.nim,
-        m.nama,
-        m.angkatan,
-        m.presensi_terendah as presensi,
-        m.ket_nilai_e as "nilaiE",
-        m.status_ukt as "statusUkt",
-        m.poin_sskm as sskm,
-        COALESCE(ta.hari_tanpa_bimbingan, 0) as "hariTanpaBimbingan",
-        COALESCE(r.skor_total, 0) as skor,
-        COALESCE(r.status, 'HIJAU') as status,
-        COALESCE(r.pemicu_utama, 'Terpantau aman') as "pemicuUtama",
-        COALESCE((SELECT MAX(e.hari) FROM escalations e WHERE e.nim = m.nim AND e.ditindaklanjuti = false), 0) as "hariEskalasi"
-      FROM relasi_bimbingan rb
-      JOIN mahasiswa m ON rb.nim = m.nim
-      LEFT JOIN tugas_akhir ta ON m.nim = ta.nim
-      LEFT JOIN LATERAL (
-        SELECT skor_total, status, pemicu_utama
-        FROM risk_score
-        WHERE nim = m.nim
-        ORDER BY tgl_hitung DESC
-        LIMIT 1
-      ) r ON true
-      ${whereSql}
-      ORDER BY m.nim, r.skor_total DESC NULLS LAST
+      SELECT * FROM (
+        SELECT DISTINCT ON (m.nim)
+          m.nim,
+          m.nama,
+          m.angkatan,
+          m.ipk,
+          m.skor_toefl as toefl,
+          m.presensi_terendah as presensi,
+          m.ket_nilai_e as "nilaiE",
+          m.status_ukt as "statusUkt",
+          m.memblokir_pendaftaran as "memblokirPendaftaran",
+          m.poin_sskm as sskm,
+          COALESCE(
+            (SELECT GREATEST(0, (CURRENT_DATE - MAX(bl.tgl_bimbingan))::int)
+             FROM bimbingan_log bl
+             WHERE bl.ta_id = ta.ta_id),
+            ta.hari_tanpa_bimbingan,
+            0
+          ) as "hariTanpaBimbingan",
+          COALESCE(r.skor_total, 0) as skor,
+          COALESCE(r.status, 'HIJAU') as status,
+          COALESCE(r.pemicu_utama, 'Terpantau aman') as "pemicuUtama",
+          COALESCE((SELECT MAX(e.hari) FROM escalations e WHERE e.nim = m.nim AND e.ditindaklanjuti = false), 0) as "hariEskalasi"
+        FROM relasi_bimbingan rb
+        JOIN mahasiswa m ON rb.nim = m.nim
+        LEFT JOIN tugas_akhir ta ON m.nim = ta.nim
+        LEFT JOIN LATERAL (
+          SELECT skor_total, status, pemicu_utama
+          FROM risk_score
+          WHERE nim = m.nim
+          ORDER BY tgl_hitung DESC
+          LIMIT 1
+        ) r ON true
+        ${whereSql}
+        ORDER BY m.nim, r.skor_total DESC NULLS LAST
+      ) sub
+      ORDER BY CASE sub.status WHEN 'MERAH' THEN 0 WHEN 'KUNING' THEN 1 ELSE 2 END,
+               sub.skor DESC,
+               sub.nama ASC
       LIMIT $${params.length - 1} OFFSET $${params.length}
     `;
         const res = await (0, database_1.query)(sql, params);
