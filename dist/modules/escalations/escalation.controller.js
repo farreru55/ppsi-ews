@@ -17,7 +17,13 @@ class EscalationController {
         try {
             const escId = parseInt(req.params.id, 10);
             const { statusRespons, catatanTindakLanjut } = req.body;
-            const updated = await escalation_service_1.EscalationService.updateEscalationStatus(escId, statusRespons || 'DIRESPONS', req.user?.userId, catatanTindakLanjut);
+            const targetStatus = statusRespons || 'DIRESPONS';
+            const cleanedNote = typeof catatanTindakLanjut === 'string' ? catatanTindakLanjut.trim() : '';
+            if (targetStatus === 'DIRESPONS' && !cleanedNote) {
+                (0, response_util_1.sendError)(res, 'Catatan keputusan tindak lanjut wajib diisi', 400, 'VALIDATION_ERROR');
+                return;
+            }
+            const updated = await escalation_service_1.EscalationService.updateEscalationStatus(escId, targetStatus, req.user?.userId, cleanedNote);
             (0, response_util_1.sendSuccess)(res, updated, 'Status eskalasi berhasil diperbarui');
         }
         catch (error) {

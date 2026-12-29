@@ -8,6 +8,8 @@ const scope_middleware_1 = require("../../middlewares/scope.middleware");
 const router = (0, express_1.Router)();
 // Endpoint Mahasiswa me
 router.get('/me/risk', auth_middleware_1.authenticate, (0, role_middleware_1.requireRoles)('MAHASISWA'), students_controller_1.StudentsController.getMeRisk);
+router.get('/me/report/pdf', auth_middleware_1.authenticate, (0, role_middleware_1.requireRoles)('MAHASISWA'), students_controller_1.StudentsController.downloadMyReport);
+router.get('/me/kartu-bimbingan/pdf', auth_middleware_1.authenticate, (0, role_middleware_1.requireRoles)('MAHASISWA'), students_controller_1.StudentsController.downloadMyKartuBimbingan);
 // Endpoint Advisees & Counseling untuk Dosen Wali & Dosbing TA
 router.get('/advisees', auth_middleware_1.authenticate, (0, role_middleware_1.requireRoles)('DOSEN_WALI'), students_controller_1.StudentsController.getAdvisees);
 router.get('/counseling', auth_middleware_1.authenticate, (0, role_middleware_1.requireRoles)('DOSEN_WALI', 'KAPRODI', 'SEKRETARIS_PIMPINAN'), students_controller_1.StudentsController.getCounselingLogs);

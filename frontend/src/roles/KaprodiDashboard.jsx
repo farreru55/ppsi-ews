@@ -53,7 +53,9 @@ export default function KaprodiDashboard({
       const url = URL.createObjectURL(file);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `laporan-ktw-${new Date().toISOString().slice(0, 10)}.pdf`;
+      const now = new Date();
+      const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      link.download = `laporan-ktw-${localDate}.pdf`;
       document.body.appendChild(link);
       link.click();
       link.remove();

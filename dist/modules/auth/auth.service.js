@@ -26,13 +26,22 @@ class AuthService {
        ORDER BY CASE WHEN u.username = $1 THEN 0 ELSE 1 END
        LIMIT 1`, [username]);
         if (userResult.rows.length === 0) {
-            (0, rate_limit_middleware_1.registerFailedLogin)(username);
+            const lockKey = await (0, rate_limit_middleware_1.resolveLockoutKey)(username);
+            const lockStatus = (0, rate_limit_middleware_1.registerFailedLogin)(lockKey);
+            await (0, logger_util_1.recordAuditLog)({
+                kategori: 'Sistem',
+                aktivitas: `Login gagal untuk kredensial "${username}" (akun tidak ditemukan)`,
+                kanal: 'Auth',
+                status: lockStatus.locked ? 'Terkunci' : 'Gagal',
+                badgeType: lockStatus.locked ? 'danger' : 'warning',
+            });
             const error = new Error('Username atau kata sandi tidak valid');
             error.statusCode = 401;
             error.code = 'INVALID_CREDENTIALS';
             throw error;
         }
         const user = userResult.rows[0];
+        const lockKey = await (0, rate_limit_middleware_1.resolveLockoutKey)(username, Number(user.user_id));
         if (!user.is_aktif) {
             const error = new Error('Akun Anda dinonaktifkan, hubungi Sekretaris Pimpinan');
             error.statusCode = 403;
@@ -41,7 +50,18 @@ class AuthService {
         }
         const isMatch = await bcryptjs_1.default.compare(passwordPlain, user.password_hash);
         if (!isMatch) {
-            const lockStatus = (0, rate_limit_middleware_1.registerFailedLogin)(username);
+            const lockStatus = (0, rate_limit_middleware_1.registerFailedLogin)(lockKey);
+            await (0, logger_util_1.recordAuditLog)({
+                userId: Number(user.user_id),
+                username: user.username,
+                kategori: 'Sistem',
+                aktivitas: lockStatus.locked
+                    ? `Akun ${user.username} dikunci 15 menit setelah 5 kali gagal login`
+                    : `Login gagal untuk akun ${user.username} (kata sandi salah)`,
+                kanal: 'Auth',
+                status: lockStatus.locked ? 'Terkunci' : 'Gagal',
+                badgeType: lockStatus.locked ? 'danger' : 'warning',
+            });
             const error = new Error(lockStatus.locked
                 ? 'Percobaan login salah 5 kali. Akun sementara dikunci 15 menit.'
                 : `Kata sandi salah. Sisa kesempatan: ${lockStatus.remainingAttempts}`);
@@ -50,7 +70,7 @@ class AuthService {
             throw error;
         }
         // Reset percobaan gagal
-        (0, rate_limit_middleware_1.resetLoginAttempts)(username);
+        (0, rate_limit_middleware_1.resetLoginAttempts)(lockKey);
         // Update last_login
         await (0, database_1.query)('UPDATE users SET last_login = NOW() WHERE user_id = $1', [user.user_id]);
         const roles = user.roles.filter(Boolean);

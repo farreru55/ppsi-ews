@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ShieldCheck, TrendingUp, BookOpen, CheckCircle2, LogOut, Search, Bell,
   Eye, EyeOff, ArrowRight, Clock, AlertTriangle, Users, FileText, Sliders,
@@ -9,6 +9,7 @@ import {
   ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area, XAxis, YAxis,
   Tooltip, CartesianGrid, RadialBarChart, RadialBar, PolarAngleAxis
 } from 'recharts';
+import { api } from '../api';
 import TablePagination from '../components/TablePagination';
 import useTablePagination from '../hooks/useTablePagination';
 
@@ -24,11 +25,86 @@ export default function AdminDashboard({
   handleManualScan,
   isScanning,
   auditLogs,
+  systemHealth,
+  showToastMessage,
 }) {
+  const [isExportingAudit, setIsExportingAudit] = useState(false);
+  const [isExportingKtw, setIsExportingKtw] = useState(false);
+
+  const getLocalDateSlug = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  };
+
+  const triggerBlobDownload = (blob, filename) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleDownloadAuditReport = async () => {
+    setIsExportingAudit(true);
+    try {
+      const file = await api.downloadAdminAuditReport();
+      triggerBlobDownload(file, `laporan-sistem-audit-ews-${getLocalDateSlug()}.pdf`);
+      showToastMessage?.('Laporan tata kelola, kesehatan sistem & audit berhasil diunduh.');
+    } catch (error) {
+      showToastMessage?.(error.message || 'Gagal mengunduh laporan sistem & audit.', 'error');
+    } finally {
+      setIsExportingAudit(false);
+    }
+  };
+
+  const handleDownloadKtwReport = async () => {
+    setIsExportingKtw(true);
+    try {
+      const file = await api.downloadKtwReport();
+      triggerBlobDownload(file, `laporan-ktw-institusi-${getLocalDateSlug()}.pdf`);
+      showToastMessage?.('Laporan eksekutif KTW institusi berhasil diunduh.');
+    } catch (error) {
+      showToastMessage?.(error.message || 'Gagal mengunduh laporan KTW.', 'error');
+    } finally {
+      setIsExportingKtw(false);
+    }
+  };
   const auditPagination = useTablePagination(
     auditLogs,
     `${auditLogs.length}:${auditLogs[0]?.id || ''}`
   );
+
+  const getHealthStyles = (level) => {
+    if (level === 'danger') {
+      return {
+        iconBox: 'bg-rose-50 text-[#C8102E]',
+        badge: 'bg-rose-50 text-[#C8102E]',
+        dot: 'bg-[#C8102E]',
+      };
+    }
+    if (level === 'warning') {
+      return {
+        iconBox: 'bg-amber-50 text-amber-600',
+        badge: 'bg-amber-50 text-amber-700',
+        dot: 'bg-amber-500',
+      };
+    }
+    return {
+      iconBox: 'bg-emerald-50 text-emerald-600',
+      badge: 'bg-emerald-50 text-emerald-700',
+      dot: 'bg-emerald-500',
+    };
+  };
+
+  const scannerHealth = systemHealth?.scanner || { status: 'Memuat...', detail: 'Memeriksa status scanner', level: 'warning' };
+  const waHealth = systemHealth?.whatsapp || { status: 'Memuat...', detail: 'Memeriksa WhatsApp API', level: 'warning' };
+  const emailHealth = systemHealth?.email || { status: 'Memuat...', detail: 'Memeriksa Email SMTP', level: 'warning' };
+  const scannerStyle = getHealthStyles(scannerHealth.level);
+  const waStyle = getHealthStyles(waHealth.level);
+  const emailStyle = getHealthStyles(emailHealth.level);
 
   return (
     <>
@@ -217,60 +293,60 @@ export default function AdminDashboard({
                 </div>
               </div>
 
-              {/* Status Kesehatan Layanan Sistem (3 Kartu) */}
+              {/* Status Kesehatan Layanan Sistem (3 Kartu — Dinamis dari Backend & DB) */}
               <div id="sec-audit" className="grid grid-cols-1 md:grid-cols-3 gap-4 scroll-mt-24">
                 <div className="bg-white rounded-2xl border border-slate-200/80 p-4 flex items-center justify-between shadow-2xs">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${scannerStyle.iconBox}`}>
                       <Activity className="w-5 h-5" />
                     </div>
                     <div>
                       <p className="text-sm font-bold text-slate-800">Background Scanner</p>
-                      <p className="text-xs text-slate-400">Beroperasi normal</p>
+                      <p className="text-xs text-slate-400">{scannerHealth.detail}</p>
                     </div>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                    Online
+                  <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${scannerStyle.badge}`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${scannerStyle.dot}`} />
+                    {scannerHealth.status}
                   </span>
                 </div>
 
                 <div className="bg-white rounded-2xl border border-slate-200/80 p-4 flex items-center justify-between shadow-2xs">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${waStyle.iconBox}`}>
                       <MessageSquare className="w-5 h-5" />
                     </div>
                     <div>
                       <p className="text-sm font-bold text-slate-800">WhatsApp API</p>
-                      <p className="text-xs text-slate-400">98,4% terkirim</p>
+                      <p className="text-xs text-slate-400">{waHealth.detail}</p>
                     </div>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                    Sehat
+                  <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${waStyle.badge}`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${waStyle.dot}`} />
+                    {waHealth.status}
                   </span>
                 </div>
 
                 <div className="bg-white rounded-2xl border border-slate-200/80 p-4 flex items-center justify-between shadow-2xs">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${emailStyle.iconBox}`}>
                       <FileText className="w-5 h-5" />
                     </div>
                     <div>
                       <p className="text-sm font-bold text-slate-800">Email API (SMTP)</p>
-                      <p className="text-xs text-slate-400">100% terkirim (Failover aktif)</p>
+                      <p className="text-xs text-slate-400">{emailHealth.detail}</p>
                     </div>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                    Sehat
+                  <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${emailStyle.badge}`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${emailStyle.dot}`} />
+                    {emailHealth.status}
                   </span>
                 </div>
               </div>
 
               {/* Rekam Jejak Append-Only Audit Log (BRL-16) */}
               <section className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-7 shadow-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
                   <div>
                     <p className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
                       SYSTEM HEALTH & AUDIT LOG
@@ -278,10 +354,30 @@ export default function AdminDashboard({
                     <h3 className="text-lg font-bold text-slate-900">Rekam jejak append-only</h3>
                   </div>
 
-                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400">
-                    <Lock className="w-3.5 h-3.5" />
-                    Tidak dapat dihapus
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 mr-1">
+                      <Lock className="w-3.5 h-3.5" />
+                      Tidak dapat dihapus
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleDownloadKtwReport}
+                      disabled={isExportingKtw}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl shadow-2xs transition cursor-pointer disabled:opacity-50"
+                    >
+                      <FileText className={`w-3.5 h-3.5 text-[#C8102E] ${isExportingKtw ? 'animate-pulse' : ''}`} />
+                      {isExportingKtw ? 'Membuat...' : 'Laporan KTW (PDF)'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadAuditReport}
+                      disabled={isExportingAudit}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#C8102E] hover:bg-[#A50D26] rounded-xl shadow-2xs transition cursor-pointer disabled:opacity-50"
+                    >
+                      <Download className={`w-3.5 h-3.5 ${isExportingAudit ? 'animate-pulse' : ''}`} />
+                      {isExportingAudit ? 'Membuat laporan...' : 'Unduh Laporan Sistem & Audit (PDF)'}
+                    </button>
+                  </div>
                 </div>
 
                 <div className="overflow-x-auto">

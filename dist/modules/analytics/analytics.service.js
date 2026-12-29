@@ -143,11 +143,128 @@ class AnalyticsService {
         };
     }
     static async exportReport(prodiId) {
-        const summary = await this.getKtwAnalytics(prodiId);
+        const [summary, prodiRes, kaprodiRes, cohortRes, triggerRes, escalationsRes, redStudentsRes] = await Promise.all([
+            this.getKtwAnalytics(prodiId),
+            prodiId
+                ? (0, database_1.query)(`SELECT nama_prodi, fakultas FROM program_studi WHERE prodi_id = $1`, [prodiId])
+                : (0, database_1.query)(`SELECT nama_prodi, fakultas FROM program_studi ORDER BY prodi_id ASC LIMIT 1`),
+            (0, database_1.query)(`SELECT d.nama, d.nidn
+           FROM dosen d
+           JOIN users u ON u.nidn = d.nidn
+           JOIN user_roles ur ON ur.user_id = u.user_id
+           JOIN roles r ON r.role_id = ur.role_id
+           WHERE r.nama_role = 'KAPRODI'
+             AND ($1::integer IS NULL OR d.prodi_id = $1)
+           LIMIT 1`, [prodiId ?? null]),
+            // Sebaran risiko per angkatan
+            (0, database_1.query)(`SELECT m.angkatan,
+                  COUNT(*)::int AS total,
+                  COUNT(*) FILTER (WHERE COALESCE(r.status, 'HIJAU') = 'HIJAU')::int AS hijau,
+                  COUNT(*) FILTER (WHERE r.status = 'KUNING')::int AS kuning,
+                  COUNT(*) FILTER (WHERE r.status = 'MERAH')::int AS merah
+           FROM mahasiswa m
+           LEFT JOIN LATERAL (
+             SELECT status FROM risk_score WHERE nim = m.nim ORDER BY tgl_hitung DESC LIMIT 1
+           ) r ON TRUE
+           WHERE m.status_aktif = TRUE
+             AND ($1::integer IS NULL OR m.prodi_id = $1)
+           GROUP BY m.angkatan
+           ORDER BY m.angkatan DESC`, [prodiId ?? null]),
+            // Analisis faktor pemicu risiko utama (BRL-14 tanpa nominal UKT)
+            (0, database_1.query)(`SELECT
+             COUNT(*) FILTER (WHERE COALESCE(
+               (SELECT GREATEST(0, (CURRENT_DATE - MAX(bl.tgl_bimbingan))::int) FROM bimbingan_log bl WHERE bl.ta_id = ta.ta_id),
+               ta.hari_tanpa_bimbingan, 0
+             ) > 30)::int AS bimbingan_macet,
+             COUNT(*) FILTER (WHERE m.presensi_terendah < 75)::int AS presensi_rendah,
+             COUNT(*) FILTER (WHERE m.jml_nilai_e > 0)::int AS ada_nilai_e,
+             COUNT(*) FILTER (WHERE m.poin_sskm < 100)::int AS sskm_kurang,
+             COUNT(*) FILTER (WHERE m.status_ukt = 'MENUNGGAK' AND m.memblokir_pendaftaran = TRUE)::int AS ukt_blokir,
+             COUNT(*) FILTER (WHERE COALESCE(m.skor_toefl, 0) < 450)::int AS toefl_kurang,
+             COUNT(*) FILTER (WHERE m.sisa_masa_studi <= 2)::int AS masa_studi_kritis
+           FROM mahasiswa m
+           LEFT JOIN tugas_akhir ta ON ta.nim = m.nim
+           WHERE m.status_aktif = TRUE
+             AND ($1::integer IS NULL OR m.prodi_id = $1)`, [prodiId ?? null]),
+            // Daftar eskalasi prodi
+            (0, database_1.query)(`SELECT e.esc_id AS id, e.nim, m.nama, e.hari, e.pemicu, e.keterangan,
+                  e.ditindaklanjuti, e.catatan_kaprodi AS "catatanKaprodi",
+                  COALESCE(r.status, 'HIJAU') AS "statusRisiko"
+           FROM escalations e
+           JOIN mahasiswa m ON m.nim = e.nim
+           LEFT JOIN LATERAL (
+             SELECT status FROM risk_score WHERE nim = m.nim ORDER BY tgl_hitung DESC LIMIT 1
+           ) r ON TRUE
+           WHERE ($1::integer IS NULL OR m.prodi_id = $1)
+             AND (e.ditindaklanjuti = TRUE OR COALESCE(r.status, 'HIJAU') IN ('MERAH', 'KUNING'))
+           ORDER BY e.ditindaklanjuti ASC, e.hari DESC
+           LIMIT 30`, [prodiId ?? null]),
+            // Daftar mahasiswa Red Alert (MERAH)
+            (0, database_1.query)(`SELECT m.nim, m.nama, m.angkatan,
+                  COALESCE(r.skor_total, 0) AS skor,
+                  COALESCE(r.pemicu_utama, '-') AS "pemicuUtama",
+                  dw.nama AS "dosenWali",
+                  db.nama AS "dosbingTa"
+           FROM mahasiswa m
+           LEFT JOIN LATERAL (
+             SELECT skor_total, status, pemicu_utama
+             FROM risk_score WHERE nim = m.nim ORDER BY tgl_hitung DESC LIMIT 1
+           ) r ON TRUE
+           LEFT JOIN LATERAL (
+             SELECT d.nama FROM relasi_bimbingan rb JOIN dosen d ON d.nidn = rb.nidn
+             WHERE rb.nim = m.nim AND rb.jenis = 'DOSEN_WALI' AND rb.is_aktif = TRUE LIMIT 1
+           ) dw ON TRUE
+           LEFT JOIN LATERAL (
+             SELECT d.nama FROM relasi_bimbingan rb JOIN dosen d ON d.nidn = rb.nidn
+             WHERE rb.nim = m.nim AND rb.jenis = 'DOSBING_TA' AND rb.is_aktif = TRUE LIMIT 1
+           ) db ON TRUE
+           WHERE m.status_aktif = TRUE
+             AND r.status = 'MERAH'
+             AND ($1::integer IS NULL OR m.prodi_id = $1)
+           ORDER BY r.skor_total DESC, m.nama ASC
+           LIMIT 30`, [prodiId ?? null]),
+        ]);
+        const t = triggerRes.rows[0] || {};
+        const triggerBreakdown = [
+            { faktor: 'Bimbingan TA Macet (> 30 hari)', jumlah: Number(t.bimbingan_macet || 0), kategori: 'Progres TA (BRL-05)' },
+            { faktor: 'Presensi Kuliah < 75%', jumlah: Number(t.presensi_rendah || 0), kategori: 'Akademik (BRL-06)' },
+            { faktor: 'Terdapat Nilai E pada Transkrip', jumlah: Number(t.ada_nilai_e || 0), kategori: 'Akademik' },
+            { faktor: 'Poin SSKM < 100 Poin', jumlah: Number(t.sskm_kurang || 0), kategori: 'SSKM' },
+            { faktor: 'Status UKT Menunggak (Blokir Sidang)', jumlah: Number(t.ukt_blokir || 0), kategori: 'Keuangan (BRL-08/14)' },
+            { faktor: 'Skor TOEFL < 450', jumlah: Number(t.toefl_kurang || 0), kategori: 'Prasyarat Yudisium' },
+            { faktor: 'Sisa Masa Studi <= 2 Semester', jumlah: Number(t.masa_studi_kritis || 0), kategori: 'Batas Studi (BRL-09)' },
+        ].sort((a, b) => b.jumlah - a.jumlah);
+        const cohortBreakdown = cohortRes.rows.map((c) => {
+            const total = Number(c.total || 0);
+            const hijau = Number(c.hijau || 0);
+            return {
+                angkatan: c.angkatan,
+                total,
+                hijau,
+                kuning: Number(c.kuning || 0),
+                merah: Number(c.merah || 0),
+                rasioKtw: total > 0 ? Number(((hijau / total) * 100).toFixed(1)) : 0,
+            };
+        });
+        const prodiRow = prodiRes.rows[0];
+        const kaprodiRow = kaprodiRes.rows[0];
         return {
             generatedAt: new Date().toISOString(),
             reportTitle: 'Laporan Eksekutif Kesehatan KTW & Analisis Bottleneck EWS',
+            prodiInfo: {
+                namaProdi: prodiId ? (prodiRow?.nama_prodi || 'Program Studi') : 'Seluruh Program Studi (Institusi)',
+                fakultas: prodiRow?.fakultas || 'Universitas Dinamika',
+                namaKaprodi: kaprodiRow?.nama || 'Ketua Program Studi',
+                nidnKaprodi: kaprodiRow?.nidn || '',
+            },
             summary,
+            cohortBreakdown,
+            triggerBreakdown,
+            escalations: escalationsRes.rows,
+            redAlertStudents: redStudentsRes.rows.map((s) => ({
+                ...s,
+                skor: Math.round(Number(s.skor || 0)),
+            })),
         };
     }
 }

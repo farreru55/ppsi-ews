@@ -99,6 +99,8 @@ export const api = {
   },
   me: () => request('/auth/me'),
   getMyRisk: () => request('/students/me/risk'),
+  downloadMyReport: () => downloadPdf('/students/me/report/pdf'),
+  downloadMyKartuBimbingan: () => downloadPdf('/students/me/kartu-bimbingan/pdf'),
   getAdvisees: (params = '') => request(`/advisees${params}`),
   getDoswalReport: (year, quarter) =>
     request(`/doswal/laporan-konseling?tahun=${year}&triwulan=${quarter}`),
@@ -110,6 +112,9 @@ export const api = {
   createDosbingSession: (payload) =>
     request('/dosbing/bimbingan', { method: 'POST', body: JSON.stringify(payload) }),
   getDosbingHistory: (nim) => request(`/dosbing/bimbingan/${encodeURIComponent(nim)}`),
+  downloadDosbingReport: () => downloadPdf('/dosbing/report/pdf'),
+  downloadDosbingKartuBimbingan: (nim) =>
+    downloadPdf(`/dosbing/bimbingan/${encodeURIComponent(nim)}/kartu-bimbingan/pdf`),
   createTaCounseling: (payload) =>
     request('/dosbing/counseling', { method: 'POST', body: JSON.stringify(payload) }),
   getCounselingLogs: () => request('/students/counseling'),
@@ -142,4 +147,7 @@ export const api = {
     request('/scans', { method: 'POST' }),
   getAuditLogs: (limit = 50) =>
     request(`/audit-logs?limit=${limit}`, { cache: 'no-store' }),
+  getSystemHealth: () =>
+    request('/audit-logs/health', { cache: 'no-store' }),
+  downloadAdminAuditReport: () => downloadPdf('/audit-logs/report/pdf'),
 };

@@ -173,7 +173,19 @@ CREATE TABLE IF NOT EXISTS risk_score (
   UNIQUE (scan_id, nim)
 );
 
--- 12. Action Plan
+-- 12. Notification delivery log
+CREATE TABLE IF NOT EXISTS notification_log (
+  notif_id BIGSERIAL PRIMARY KEY,
+  risk_id BIGINT NOT NULL REFERENCES risk_score(risk_id),
+  penerima_user_id BIGINT NOT NULL REFERENCES users(user_id),
+  kanal VARCHAR(15) NOT NULL CHECK (kanal IN ('WHATSAPP', 'EMAIL')),
+  isi_pesan TEXT NOT NULL,
+  waktu_kirim TIMESTAMP NOT NULL DEFAULT NOW(),
+  status_kirim VARCHAR(30) NOT NULL CHECK (status_kirim IN ('TERKIRIM', 'GAGAL', 'FALLBACK_EMAIL_SENT')),
+  jml_percobaan SMALLINT NOT NULL DEFAULT 0
+);
+
+-- 13. Action Plan
 CREATE TABLE IF NOT EXISTS action_plan (
   plan_id BIGSERIAL PRIMARY KEY,
   nim VARCHAR(15) NOT NULL REFERENCES mahasiswa(nim),
@@ -209,6 +221,8 @@ CREATE TABLE IF NOT EXISTS bimbingan_log (
   ta_id BIGINT NOT NULL REFERENCES tugas_akhir(ta_id),
   nidn VARCHAR(20) NOT NULL REFERENCES dosen(nidn),
   tgl_bimbingan DATE NOT NULL,
+  jam_mulai TIME,
+  jam_selesai TIME,
   topik VARCHAR(255) NOT NULL,
   catatan TEXT,
   milestone_diperbarui BOOLEAN,
@@ -216,6 +230,8 @@ CREATE TABLE IF NOT EXISTS bimbingan_log (
   created_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 ALTER TABLE bimbingan_log
+  ADD COLUMN IF NOT EXISTS jam_mulai TIME,
+  ADD COLUMN IF NOT EXISTS jam_selesai TIME,
   ADD COLUMN IF NOT EXISTS milestone_diperbarui BOOLEAN,
   ADD COLUMN IF NOT EXISTS tahap_milestone VARCHAR(30);
 

@@ -8,6 +8,8 @@ const router = Router();
 
 // Endpoint Mahasiswa me
 router.get('/me/risk', authenticate, requireRoles('MAHASISWA'), StudentsController.getMeRisk);
+router.get('/me/report/pdf', authenticate, requireRoles('MAHASISWA'), StudentsController.downloadMyReport);
+router.get('/me/kartu-bimbingan/pdf', authenticate, requireRoles('MAHASISWA'), StudentsController.downloadMyKartuBimbingan);
 
 // Endpoint Advisees & Counseling untuk Dosen Wali & Dosbing TA
 router.get('/advisees', authenticate, requireRoles('DOSEN_WALI'), StudentsController.getAdvisees);

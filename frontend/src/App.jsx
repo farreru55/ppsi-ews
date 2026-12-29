@@ -135,12 +135,27 @@ export default function App() {
   const [drawerStudent, setDrawerStudent] = useState(null);
   const [counselingStudent, setCounselingStudent] = useState(null);
   const [counselingLogs, setCounselingLogs] = useState([]);
-  const [counselingForm, setCounselingForm] = useState({
-    tanggal: new Date().toISOString().slice(0, 10),
-    target: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
+  const getLocalDateString = (offsetDays = 0) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offsetDays);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+
+  const JADWAL_SCAN_OPTIONS = [
+    'Tengah & akhir semester',
+    'Setiap bulan (tanggal 1)',
+    'Mingguan (Senin 02.00 WIB)',
+  ];
+
+  const [counselingForm, setCounselingForm] = useState(() => ({
+    tanggal: getLocalDateString(0),
+    target: getLocalDateString(14),
     kendala: '',
     rekomendasi: ''
-  });
+  }));
 
   // Kaprodi States
   const [escalations, setEscalations] = useState([]);
@@ -169,6 +184,7 @@ export default function App() {
     mDays: 14
   });
   const [auditLogs, setAuditLogs] = useState([]);
+  const [systemHealth, setSystemHealth] = useState(null);
   const [isScanning, setIsScanning] = useState(false);
   const [ktwStats, setKtwStats] = useState({
     total: 0, hijau: 0, kuning: 0, merah: 0, rasioKtw: 0
@@ -317,10 +333,12 @@ export default function App() {
           }
           setEscalations(Array.isArray(escalationsRaw) ? escalationsRaw : []);
         } else if (currentUser.role === 'SEKRETARIS_PIMPINAN') {
-          const [configRaw, auditRaw] = await Promise.all([
+          const [configRaw, auditRaw, healthRaw] = await Promise.all([
             api.getConfig().catch(() => []),
             api.getAuditLogs(50).catch(() => []),
+            api.getSystemHealth().catch(() => null),
           ]);
+          if (healthRaw) setSystemHealth(healthRaw);
 
           if (Array.isArray(configRaw) && configRaw.length > 0) {
             const findVal = (param, fallback) => {
@@ -333,10 +351,13 @@ export default function App() {
               sskm: findVal('BOBOT_SSKM', 15),
               keuangan: findVal('BOBOT_KEUANGAN', 15),
             });
+            const jadwalCode = Math.round(findVal('JADWAL_SCAN', 1));
+            const jadwalLabel = JADWAL_SCAN_OPTIONS[jadwalCode - 1] || JADWAL_SCAN_OPTIONS[0];
             setThresholds(prev => ({
               ...prev,
               kuning: findVal('BATAS_KUNING', 40),
               merah: findVal('BATAS_MERAH', 70),
+              jadwal: jadwalLabel,
             }));
             setEscalationParams({
               nDays: findVal('N_HARI', 3),
@@ -416,15 +437,9 @@ export default function App() {
       const updatedPlans = prev.actionPlans.map((plan) =>
         plan.id === planId ? { ...plan, selesai: !plan.selesai } : plan
       );
-      const completedCount = updatedPlans.filter((p) => p.selesai).length;
-      const newScore = Math.max(35, 66 - completedCount * 4);
-      const newStatus = newScore >= 70 ? 'MERAH' : newScore >= 40 ? 'KUNING' : 'HIJAU';
-
       return {
         ...prev,
         actionPlans: updatedPlans,
-        skorTotal: newScore,
-        status: newStatus
       };
     });
     if (currentUser?.raw && planId != null) {
@@ -443,6 +458,7 @@ export default function App() {
   // HANDLERS: DOSEN WALI & KONSELING (BRL-16 APPEND-ONLY)
   // ============================================================================
   const filteredAdvisees = useMemo(() => {
+    const statusPriority = { MERAH: 0, KUNING: 1, HIJAU: 2 };
     return advisees
       .filter((m) => {
         const matchSearch =
@@ -451,7 +467,14 @@ export default function App() {
         const matchStatus = statusFilter === 'SEMUA' || m.status === statusFilter;
         return matchSearch && matchStatus;
       })
-      .sort((a, b) => (sortOrder === 'DESC' ? b.skor - a.skor : a.skor - b.skor));
+      .sort((a, b) => {
+        const prioA = statusPriority[a.status] ?? 3;
+        const prioB = statusPriority[b.status] ?? 3;
+        if (prioA !== prioB) {
+          return sortOrder === 'DESC' ? prioA - prioB : prioB - prioA;
+        }
+        return sortOrder === 'DESC' ? b.skor - a.skor : a.skor - b.skor;
+      });
   }, [advisees, searchQuery, statusFilter, sortOrder]);
 
   const handleSaveCounseling = async (e) => {
@@ -493,8 +516,8 @@ export default function App() {
 
     setCounselingLogs([newLog, ...counselingLogs]);
     setCounselingForm({
-      tanggal: '2026-05-28',
-      target: '2026-06-11',
+      tanggal: getLocalDateString(0),
+      target: getLocalDateString(14),
       kendala: '',
       rekomendasi: ''
     });
@@ -509,6 +532,12 @@ export default function App() {
     e.preventDefault();
     if (!escalationModalItem) return;
 
+    const cleanedNote = escalationNote.trim();
+    if (!cleanedNote) {
+      showToastMessage('Catatan keputusan tindak lanjut wajib diisi.', 'error');
+      return;
+    }
+
     if (currentUser?.raw) {
       if (escalationModalItem.id == null) {
         showToastMessage('ID eskalasi tidak tersedia. Tindak lanjut belum disimpan.', 'error');
@@ -518,7 +547,7 @@ export default function App() {
       try {
         await api.updateEscalation(escalationModalItem.id, {
           statusRespons: 'DIRESPONS',
-          catatanTindakLanjut: escalationNote || 'Pemanggilan resmi tingkat prodi dijadwalkan.',
+          catatanTindakLanjut: cleanedNote,
         });
       } catch (err) {
         showToastMessage(err.message || 'Gagal memperbarui eskalasi di backend.', 'error');
@@ -529,7 +558,7 @@ export default function App() {
     setEscalations((prev) =>
       prev.map((item) =>
         item.id === escalationModalItem.id
-          ? { ...item, ditindaklanjuti: true, catatanKaprodi: escalationNote || 'Pemanggilan resmi tingkat prodi dijadwalkan.' }
+          ? { ...item, ditindaklanjuti: true, catatanKaprodi: cleanedNote }
           : item
       )
     );
@@ -549,6 +578,9 @@ export default function App() {
       return;
     }
 
+    const jadwalIdx = JADWAL_SCAN_OPTIONS.indexOf(thresholds.jadwal);
+    const jadwalCode = jadwalIdx >= 0 ? jadwalIdx + 1 : 1;
+
     if (currentUser?.raw) {
       try {
         await api.updateConfig({
@@ -556,6 +588,9 @@ export default function App() {
           BOBOT_AKADEMIK: weights.akademik,
           BOBOT_SSKM: weights.sskm,
           BOBOT_KEUANGAN: weights.keuangan,
+          BATAS_KUNING: thresholds.kuning,
+          BATAS_MERAH: thresholds.merah,
+          JADWAL_SCAN: jadwalCode,
           N_HARI: escalationParams.nDays,
           M_HARI: escalationParams.mDays,
         });
@@ -591,7 +626,11 @@ export default function App() {
       }
       scanCompleted = true;
 
-      const auditRaw = await api.getAuditLogs(50);
+      const [auditRaw, healthRaw] = await Promise.all([
+        api.getAuditLogs(50),
+        api.getSystemHealth().catch(() => null),
+      ]);
+      if (healthRaw) setSystemHealth(healthRaw);
       const auditList = Array.isArray(auditRaw) ? auditRaw : auditRaw?.data;
       if (!Array.isArray(auditList)) {
         throw new Error('Respons rekam jejak tidak valid.');
@@ -854,21 +893,47 @@ export default function App() {
       ======================================================================== */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar */}
-        <header className="h-16 bg-white/90 backdrop-blur border-b border-slate-200/80 px-4 sm:px-8 flex items-center justify-between sticky top-0 z-10">
+        <header className="h-16 bg-white border-b border-slate-200/80 px-4 sm:px-8 flex items-center justify-between sticky top-0 z-30">
           <div className="flex items-center gap-2.5 text-slate-400 text-sm">
             <Search className="w-4 h-4" />
             <span className="truncate">Early Warning System Kelulusan Mahasiswa</span>
           </div>
 
           <div className="flex items-center gap-3 sm:gap-4">
-            <button
-              onClick={() => showToastMessage('Tidak ada notifikasi baru yang belum dibaca.')}
-              className="relative p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl border border-slate-200/70 transition cursor-pointer"
-              title="Notifikasi Sistem"
-            >
-              <Bell className="w-4 h-4" />
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-[#C8102E] rounded-full" />
-            </button>
+            {(() => {
+              let notifMsg = 'Tidak ada peringatan aktif saat ini.';
+              let hasAlert = false;
+              if (currentUser.role === 'MAHASISWA') {
+                if (studentData.status === 'MERAH' || studentData.status === 'KUNING') {
+                  hasAlert = true;
+                  notifMsg = `Peringatan Status ${studentData.status} (Skor ${studentData.skorTotal}): ${studentData.pemicuUtama || 'Periksa Action Plan Anda.'}`;
+                }
+              } else if (currentUser.role === 'DOSEN_WALI') {
+                const riskCount = advisees.filter((a) => a.status === 'MERAH' || a.status === 'KUNING').length;
+                if (riskCount > 0) {
+                  hasAlert = true;
+                  notifMsg = `Terdapat ${riskCount} mahasiswa perwalian berstatus Kuning/Merah yang perlu ditindaklanjuti.`;
+                }
+              } else if (currentUser.role === 'KAPRODI') {
+                const pendingEsc = escalations.filter((e) => !e.ditindaklanjuti).length;
+                if (pendingEsc > 0) {
+                  hasAlert = true;
+                  notifMsg = `Terdapat ${pendingEsc} kasus eskalasi kritis yang menunggu keputusan prodi.`;
+                }
+              }
+              return (
+                <button
+                  onClick={() => showToastMessage(notifMsg, hasAlert ? 'error' : 'success')}
+                  className="relative p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl border border-slate-200/70 transition cursor-pointer"
+                  title="Notifikasi Sistem"
+                >
+                  <Bell className="w-4 h-4" />
+                  {hasAlert && (
+                    <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-[#C8102E] rounded-full" />
+                  )}
+                </button>
+              );
+            })()}
 
             <div className="flex items-center gap-3 pl-1">
               <div className="w-9 h-9 rounded-xl bg-[#B91C1C] text-white font-bold text-xs flex items-center justify-center shadow-sm">
@@ -896,6 +961,7 @@ export default function App() {
               selectedMilestoneObj={selectedMilestoneObj}
               completedPlansCount={completedPlansCount}
               toggleActionPlan={toggleActionPlan}
+              showToastMessage={showToastMessage}
             />
           )}
 
@@ -952,6 +1018,8 @@ export default function App() {
               handleManualScan={handleManualScan}
               isScanning={isScanning}
               auditLogs={auditLogs}
+              systemHealth={systemHealth}
+              showToastMessage={showToastMessage}
             />
           )}
         </main>
@@ -1068,7 +1136,26 @@ export default function App() {
                     <p className="text-xs text-slate-500 mt-0.5">
                       {drawerStudent.statusUkt === 'LUNAS'
                         ? 'Tidak ada kendala keuangan'
-                        : 'Memblokir pendaftaran ujian/sidang (BRL-08)'}
+                        : drawerStudent.memblokirPendaftaran
+                        ? 'Memblokir pendaftaran ujian/sidang (BRL-08)'
+                        : 'Terdapat tunggakan (tidak memblokir pendaftaran)'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-2xl border border-slate-200/80 flex items-start gap-3.5">
+                  <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                    <Award className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-medium text-slate-400">IPK, TOEFL & Poin SSKM</p>
+                    <p className="text-sm font-bold text-slate-900">
+                      IPK {drawerStudent.ipk ?? '-'} • TOEFL {drawerStudent.toefl ?? '-'} • SSKM {drawerStudent.sskm ?? 0}/100
+                    </p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {(drawerStudent.sskm ?? 0) < 100 || (drawerStudent.toefl ?? 0) < 450 || parseFloat(drawerStudent.ipk ?? 4) < 2.75
+                        ? 'Ada prasyarat akademik/SSKM di bawah ambang minimum'
+                        : 'Seluruh prasyarat IPK, TOEFL, dan SSKM terpenuhi'}
                     </p>
                   </div>
                 </div>

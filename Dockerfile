@@ -15,6 +15,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/src/database/schema.sql ./dist/database/schema.sql
+COPY --from=build /app/src/assets ./dist/assets
 
 USER node
 EXPOSE 5000
